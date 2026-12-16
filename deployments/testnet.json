@@ -1,0 +1,59 @@
+﻿{
+    "network":  "testnet",
+    "protocol":  30,
+    "rpcUrl":  "https://soroban-testnet.stellar.org",
+    "horizonUrl":  "https://horizon-testnet.stellar.org",
+    "deployedAt":  "2026-12-13T22:25:44.9069540+00:00",
+    "deployerAddress":  "GAFN6RDC7VVP6IA4SKFNUJCA73A36KNV5FCAVB3VBEL6KFSW7V27QDYQ",
+    "demoAgentAddress":  "GAUVQ5GM7IXPIGDUIU4H6YIDQTIQ3K7AOO23TJWGACOLIHW4SQ3GXYCP",
+    "demoMerchantAddress":  "GC3HPPCDS72MZS3AFCUKQ4TS3OGLGV7BPLSRFOP4VYV63WGTPDFAK23O",
+    "nativeXlmSacId":  "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+    "contracts":  {
+                      "oracleGuardId":  "CBOIJ4HV2UB7GJ2CCPEONLDRN4JXSDTWETGW6M3VDXXZADRAHOSSCRW6",
+                      "agentVaultId":  "CBFQGC3WRGBF2QSOROH3R4I2Y27DQME4R5TQADMZFYWWPSMHNE4674XF"
+                  },
+    "oracles":  {
+                    "reflectorCrypto":  "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63",
+                    "reflectorFx":  "CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJBGAAU4VMU5NV4W",
+                    "reflectorDex":  "CAVLP5DH2GJPZMVO7IJY4CVOD5MWEFTJFVPD2YY2FQXOQHRGHK4D6HLP",
+                    "redstoneMultiFeed":  "CBIHT4HVRIT5OMVLSXZ44J2ZAXYBDDGOSCN3LTN2DOC6SWHDS5IP6BK3"
+                },
+    "verification":  {
+                         "xlmGuardedPrice":  {
+                                                 "decimals":  14,
+                                                 "price":  "12279680946874",
+                                                 "sources_used":  1,
+                                                 "spread_bps":  0,
+                                                 "timestamp":  1797200400
+                                             },
+                         "eurcGuardedPrice":  {
+                                                  "decimals":  14,
+                                                  "price":  "107858466227351",
+                                                  "sources_used":  1,
+                                                  "spread_bps":  0,
+                                                  "timestamp":  1797200400
+                                              },
+                         "btcGuardedPrice":  {
+                                                 "decimals":  14,
+                                                 "price":  "4766104166427713692",
+                                                 "sources_used":  1,
+                                                 "spread_bps":  0,
+                                                 "timestamp":  1797200400
+                                             },
+                         "firstPaymentReceipt":  {
+                                                     "agent":  "GAUVQ5GM7IXPIGDUIU4H6YIDQTIQ3K7AOO23TJWGACOLIHW4SQ3GXYCP",
+                                                     "amount":  "2000000",
+                                                     "merchant":  "GC3HPPCDS72MZS3AFCUKQ4TS3OGLGV7BPLSRFOP4VYV63WGTPDFAK23O",
+                                                     "oracle_price_14dec":  "12280337698730",
+                                                     "payment_id":  1,
+                                                     "payment_ref":  "x402_01",
+                                                     "timestamp":  1797200742,
+                                                     "token":  "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"
+                                                 },
+                         "vaultBalancesAfterPayment":  {
+                                                           "principal_locked":  "100000000",
+                                                           "spendable_yield":  "48000000",
+                                                           "total_balance":  "148000000"
+                                                       }
+                     }
+}

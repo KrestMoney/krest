@@ -1,0 +1,15 @@
+{
+  "name": "krest-monorepo",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "packages/agent-pay",
+    "apps/web"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w apps/web",
+    "build": "npm run build -w @krest/agent-pay && npm run build -w apps/web",
+    "test": "npm test -w @krest/agent-pay",
+    "cli": "npm run cli -w @krest/agent-pay --"
+  }
+}
