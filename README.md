@@ -2,6 +2,9 @@
 
 **Spend the yield. Lock the principal. Guard every settlement on-chain.**
 
+- **Live Demo (Stellar Testnet):** [https://krest-k891.vercel.app](https://krest-k891.vercel.app/)
+- **Live Paid x402 API (HTTP `402`):** [`https://krest-k891.vercel.app/api/paid/market-brief?currency=USDC`](https://krest-k891.vercel.app/api/paid/market-brief?currency=USDC)
+
 Krest lets humans fund a yield-bearing Soroban smart account once and issue scoped session keys to AI agents with hard on-chain spending rules (`max_per_tx`, rolling 24h `daily_limit`, merchant/token allowlists, and an instant 1-click kill switch). Every **USDC** or **XLM** **x402 / MPP** checkout is verified against **live 2-provider on-chain SEP-40 consensus (`Reflector + RedStone`)** inside `OracleGuard` before funds move.
 
 ---
@@ -49,17 +52,19 @@ cp .env.example .env
 npm install
 ```
 
-### 3. Start the Demo (Single Command)
-```bash
-npm run dev
-```
-This builds `@krest/agent-pay` and launches the Krest dashboard and live HTTP `402` API at **`http://localhost:3000`**.
+### 3. Start Locally (Single Command) — or Use the Live Deployment
+- **Live Deployment:** Open [https://krest-k891.vercel.app](https://krest-k891.vercel.app/) directly.
+- **Local Dev Server:**
+  ```bash
+  npm run dev
+  ```
+  This builds `@krest/agent-pay` and starts the dashboard & paid x402 API locally (matching [https://krest-k891.vercel.app](https://krest-k891.vercel.app/)).
 
 #### What works immediately with ZERO secret keys
-- **Live Stellar Testnet Dashboard (`http://localhost:3000`)** — live `USDC` & `XLM` locked principal vs spendable yield, delegated agent policy state, 2-provider Reflector + RedStone on-chain oracle consensus, and the Public x402 Payments Explorer (`PaymentReceipt`s read directly from Soroban storage).
+- **Live Stellar Testnet Dashboard ([https://krest-k891.vercel.app](https://krest-k891.vercel.app/))** — live `USDC` & `XLM` locked principal vs spendable yield, delegated agent policy state, 2-provider Reflector + RedStone on-chain oracle consensus, and the Public x402 Payments Explorer (`PaymentReceipt`s read directly from Soroban storage).
 - **Live HTTP `402 Payment Required` x402 / MPP Challenge:**
   ```bash
-  curl -i "http://localhost:3000/api/paid/market-brief?currency=USDC"
+  curl -i "https://krest-k891.vercel.app/api/paid/market-brief?currency=USDC"
   ```
 - **Live CLI Status Check (reads live Testnet RPC):**
   ```bash
@@ -67,7 +72,7 @@ This builds `@krest/agent-pay` and launches the Krest dashboard and live HTTP `4
   ```
 
 #### Optional: Signing Live Write Transactions Locally
-To execute write actions locally from the **Agent Test Bench**, **Vault Console**, or `krest-pay pay` CLI, you can deploy your own Testnet instance with funded Testnet Friendbot keys (free) using:
+To execute write actions locally from the **Agent Test Bench**, **Vault Console**, or `krest-pay pay` CLI, you can test directly on [https://krest-k891.vercel.app](https://krest-k891.vercel.app/) or deploy your own Testnet instance with funded Testnet Friendbot keys (free) using:
 - `scripts/deploy-testnet.ps1` (deploys `OracleGuard` + `AgentVault` and writes your local `.env`)
 - `scripts/upgrade-testnet-v2.ps1` (deploys `RedStoneSep40Adapter`, activates `min_sources = 2`, and funds Testnet `USDC` SAC)
 
@@ -77,8 +82,8 @@ Then add your Testnet keys to `.env` (never committed):
 
 ```bash
 # Execute a full live HTTP 402 -> Soroban USDC Tx -> HTTP 200 checkout from the CLI
-npm run cli -- pay "http://localhost:3000/api/paid/market-brief?currency=USDC"
-npm run cli -- pay "http://localhost:3000/api/paid/market-brief?currency=XLM"
+npm run cli -- pay "https://krest-k891.vercel.app/api/paid/market-brief?currency=USDC"
+npm run cli -- pay "https://krest-k891.vercel.app/api/paid/market-brief?currency=XLM"
 ```
 
 ### 4. Run All Tests

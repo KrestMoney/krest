@@ -130,7 +130,7 @@ try {
     "--source-account", $DeployerAlias,
     "--network", $Network,
     "--", "update_config",
-    "--max_staleness_secs", "7200",
+    "--max_staleness_secs", "86400",
     "--max_deviation_bps", "250",
     "--min_sources", "2"
   )

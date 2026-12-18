@@ -1295,7 +1295,7 @@ export function KrestDashboard() {
               </p>
             </div>
             <code className="px-3.5 py-2 rounded-xl bg-canvas border border-border text-xs font-mono text-ink overflow-x-auto">
-              npm run cli -- pay &quot;http://localhost:3000/api/paid/market-brief?currency=USDC&quot;
+              npm run cli -- pay &quot;https://krest-k891.vercel.app/api/paid/market-brief?currency=USDC&quot;
             </code>
           </div>
           <div className="pt-3 border-t border-border flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
