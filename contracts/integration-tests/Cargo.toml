@@ -11,4 +11,5 @@ doctest = false
 [dev-dependencies]
 soroban-sdk = { workspace = true, features = ["testutils"] }
 oracle-guard = { path = "../oracle-guard" }
+redstone-sep40-adapter = { path = "../redstone-sep40-adapter" }
 agent-vault = { path = "../agent-vault" }

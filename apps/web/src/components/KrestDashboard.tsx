@@ -6,6 +6,8 @@ import { MagneticButton } from "@/components/interactions/MagneticButton";
 import { TiltCard } from "@/components/interactions/TiltCard";
 import { ScrollReveal } from "@/components/interactions/ScrollReveal";
 
+type SettlementCurrency = "USDC" | "XLM";
+
 interface GuardedAssetInfo {
   symbol: string;
   guarded: {
@@ -23,7 +25,16 @@ interface GuardedAssetInfo {
     timestamp: number;
     formattedUsd: string;
   } | null;
-  crossProviderSpreadBps: number | null;
+}
+
+interface CurrencyBalancesInfo {
+  tokenId: string;
+  principal_locked: string;
+  spendable_yield: string;
+  total_balance: string;
+  principalFormatted: string;
+  yieldFormatted: string;
+  totalFormatted: string;
 }
 
 interface AgentPolicyInfo {
@@ -47,6 +58,7 @@ interface ReceiptInfo {
   agent: string;
   merchant: string;
   token: string;
+  assetSymbol: SettlementCurrency;
   amount: string;
   payment_ref: string;
   oracle_price_14dec: string;
@@ -59,9 +71,13 @@ interface KrestStateResponse {
   horizonUrl: string;
   contracts: {
     oracleGuardId: string;
+    redstoneSep40AdapterId: string;
     agentVaultId: string;
     nativeXlmSacId: string;
+    usdcSacId: string;
+    usdcIssuerAddress: string;
     oracleGuardExplorerUrl: string;
+    redstoneAdapterExplorerUrl: string;
     agentVaultExplorerUrl: string;
     oracleGuardLabUrl: string;
     agentVaultLabUrl: string;
@@ -80,13 +96,8 @@ interface KrestStateResponse {
     };
     feeds: string[];
     redstoneContractId: string;
+    redstoneAdapterId: string;
     assets: GuardedAssetInfo[];
-    redstoneUsdc: {
-      feedId: string;
-      price: string;
-      timestamp: number;
-      formattedUsd: string;
-    } | null;
   };
   vault: {
     config: {
@@ -94,20 +105,16 @@ interface KrestStateResponse {
       oracle_guard: string;
       paused: boolean;
     };
-    balances: {
-      principal_locked: string;
-      spendable_yield: string;
-      total_balance: string;
-      principalFormatted: string;
-      yieldFormatted: string;
-      totalFormatted: string;
+    balancesByCurrency: {
+      USDC: CurrencyBalancesInfo;
+      XLM: CurrencyBalancesInfo;
     };
     agents: AgentPolicyInfo[];
   };
   explorer: {
     receiptCount: number;
-    totalVolumeStroops: string;
-    totalVolumeFormatted: string;
+    usdcVolumeStroops: string;
+    xlmVolumeStroops: string;
     receipts: ReceiptInfo[];
   };
   fetchedAtUnix: number;
@@ -115,6 +122,7 @@ interface KrestStateResponse {
 
 interface BenchTrace {
   scenario: string;
+  currency?: SettlementCurrency;
   allowed: boolean;
   blockedOnChain: boolean;
   result?: {
@@ -190,11 +198,12 @@ export function KrestDashboard() {
   const [benchBusy, setBenchBusy] = useState<string | null>(null);
   const [benchTrace, setBenchTrace] = useState<BenchTrace | null>(null);
 
+  const [activeCurrency, setActiveCurrency] = useState<SettlementCurrency>("USDC");
   const [searchQuery, setSearchQuery] = useState("");
   const [passkeyVerified, setPasskeyVerified] = useState(false);
   const [editingPolicy, setEditingPolicy] = useState(false);
-  const [maxPerTxXlm, setMaxPerTxXlm] = useState("1.0");
-  const [dailyLimitXlm, setDailyLimitXlm] = useState("3.0");
+  const [maxPerTxTokens, setMaxPerTxTokens] = useState("1.0");
+  const [dailyLimitTokens, setDailyLimitTokens] = useState("5.0");
   const [maxUsdPerTx, setMaxUsdPerTx] = useState("5.00");
 
   const fetchState = useCallback(async () => {
@@ -208,8 +217,8 @@ export function KrestDashboard() {
       setLoadError(null);
       const firstAgent = (data as KrestStateResponse).vault.agents[0];
       if (firstAgent) {
-        setMaxPerTxXlm((Number(firstAgent.max_per_tx) / 1e7).toString());
-        setDailyLimitXlm((Number(firstAgent.daily_limit) / 1e7).toString());
+        setMaxPerTxTokens((Number(firstAgent.max_per_tx) / 1e7).toString());
+        setDailyLimitTokens((Number(firstAgent.daily_limit) / 1e7).toString());
         setMaxUsdPerTx((Number(firstAgent.max_usd_per_tx_7dec) / 1e7).toFixed(2));
       }
     } catch (err) {
@@ -310,7 +319,7 @@ export function KrestDashboard() {
       const res = await fetch("/api/agent/run", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ scenario }),
+        body: JSON.stringify({ scenario, currency: activeCurrency }),
       });
       const data = (await res.json()) as BenchTrace;
       setBenchTrace(data);
@@ -320,6 +329,7 @@ export function KrestDashboard() {
     } catch (err) {
       setBenchTrace({
         scenario,
+        currency: activeCurrency,
         allowed: false,
         blockedOnChain: false,
         error: err instanceof Error ? err.message : String(err),
@@ -330,9 +340,14 @@ export function KrestDashboard() {
   };
 
   const primaryAgent = state?.vault.agents[0] ?? null;
+  const secondaryCurrency: SettlementCurrency =
+    activeCurrency === "USDC" ? "XLM" : "USDC";
+  const activeBalances = state?.vault.balancesByCurrency[activeCurrency] ?? null;
+  const secondaryBalances =
+    state?.vault.balancesByCurrency[secondaryCurrency] ?? null;
 
-  const principalNum = Number(state?.vault.balances.principal_locked ?? 0);
-  const yieldNum = Number(state?.vault.balances.spendable_yield ?? 0);
+  const principalNum = Number(activeBalances?.principal_locked ?? 0);
+  const yieldNum = Number(activeBalances?.spendable_yield ?? 0);
   const totalNum = principalNum + yieldNum;
   const principalPct =
     totalNum > 0 ? Math.round((principalNum / totalNum) * 100) : 0;
@@ -346,20 +361,26 @@ export function KrestDashboard() {
       (r) =>
         String(r.payment_id).includes(q) ||
         r.payment_ref.toLowerCase().includes(q) ||
+        r.assetSymbol.toLowerCase().includes(q) ||
         r.agent.toLowerCase().includes(q) ||
         r.merchant.toLowerCase().includes(q)
     );
   }, [state, searchQuery]);
 
-  const xlmAsset = state?.oracle.assets.find((a) => a.symbol === "XLM");
+  const activeOracleAsset = state?.oracle.assets.find(
+    (a) => a.symbol === activeCurrency
+  );
+  const minSourcesRequired = state?.oracle.config.min_sources ?? 2;
 
   return (
     <div className="min-h-screen bg-canvas text-ink">
       <Navbar
         network={state?.network ?? "testnet"}
         oracleGuardId={state?.contracts.oracleGuardId}
+        redstoneSep40AdapterId={state?.contracts.redstoneSep40AdapterId}
         agentVaultId={state?.contracts.agentVaultId}
         oracleGuardExplorerUrl={state?.contracts.oracleGuardExplorerUrl}
+        redstoneAdapterExplorerUrl={state?.contracts.redstoneAdapterExplorerUrl}
         agentVaultExplorerUrl={state?.contracts.agentVaultExplorerUrl}
         oracleGuardLabUrl={state?.contracts.oracleGuardLabUrl}
         agentVaultLabUrl={state?.contracts.agentVaultLabUrl}
@@ -461,86 +482,122 @@ export function KrestDashboard() {
             </div>
           </div>
 
-          {/* 4 Live KPI Tilt Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <TiltCard className="p-5 space-y-2">
-              <div className="flex items-center justify-between text-xs font-medium text-muted">
-                <span>Locked Principal</span>
-                <span className="px-2 py-0.5 rounded-md bg-secondary text-ink">
-                  Protected
-                </span>
+          {/* Currency View Switcher + 4 Live KPI Tilt Cards */}
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex items-center rounded-xl bg-card border border-border p-1">
+                {(["USDC", "XLM"] as const).map((cur) => (
+                  <button
+                    key={cur}
+                    type="button"
+                    data-interactive="true"
+                    onClick={() => setActiveCurrency(cur)}
+                    className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors ${
+                      activeCurrency === cur
+                        ? "bg-accent text-white"
+                        : "text-muted hover:text-ink"
+                    }`}
+                  >
+                    {cur} {cur === "USDC" ? "Dollar Rail" : "Native Rail"}
+                  </button>
+                ))}
               </div>
-              <div className="text-2xl font-semibold krest-numeric text-ink">
-                {loading
-                  ? "..."
-                  : `${formatStroops(
-                      state?.vault.balances.principal_locked ?? "0"
-                    )} XLM`}
-              </div>
-              <p className="text-xs text-muted">
-                Untouchable by delegated agent keys
-              </p>
-            </TiltCard>
+              <span className="text-xs font-mono text-muted">
+                On-Chain Quorum: {minSourcesRequired}/2 Providers (Reflector + RedStone)
+              </span>
+            </div>
 
-            <TiltCard className="p-5 space-y-2">
-              <div className="flex items-center justify-between text-xs font-medium text-muted">
-                <span>Spendable Yield Budget</span>
-                <span className="px-2 py-0.5 rounded-md bg-accent text-white">
-                  Agent Pool
-                </span>
-              </div>
-              <div className="text-2xl font-semibold krest-numeric text-ink">
-                {loading
-                  ? "..."
-                  : `${formatStroops(
-                      state?.vault.balances.spendable_yield ?? "0"
-                    )} XLM`}
-              </div>
-              <p className="text-xs text-muted">
-                Available for policy-cleared x402 APIs
-              </p>
-            </TiltCard>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <TiltCard className="p-5 space-y-2">
+                <div className="flex items-center justify-between text-xs font-medium text-muted">
+                  <span>Locked Principal ({activeCurrency})</span>
+                  <span className="px-2 py-0.5 rounded-md bg-secondary text-ink">
+                    Protected
+                  </span>
+                </div>
+                <div className="text-2xl font-semibold krest-numeric text-ink">
+                  {loading
+                    ? "..."
+                    : `${formatStroops(
+                        activeBalances?.principal_locked ?? "0"
+                      )} ${activeCurrency}`}
+                </div>
+                <p className="text-xs text-muted krest-numeric">
+                  {loading
+                    ? "Untouchable by delegated agent keys"
+                    : `Also ${formatStroops(
+                        secondaryBalances?.principal_locked ?? "0"
+                      )} ${secondaryCurrency} locked`}
+                </p>
+              </TiltCard>
 
-            <TiltCard className="p-5 space-y-2">
-              <div className="flex items-center justify-between text-xs font-medium text-muted">
-                <span>Guarded XLM / USD</span>
-                <span className="px-2 py-0.5 rounded-md bg-settled text-white">
-                  SEP-40
-                </span>
-              </div>
-              <div className="text-2xl font-semibold krest-numeric text-ink">
-                {loading
-                  ? "..."
-                  : xlmAsset?.guarded
-                  ? `$${xlmAsset.guarded.formattedUsd}`
-                  : "—"}
-              </div>
-              <p className="text-xs text-muted">
-                {xlmAsset?.crossProviderSpreadBps !== null &&
-                xlmAsset?.crossProviderSpreadBps !== undefined
-                  ? `Reflector vs RedStone spread: ${xlmAsset.crossProviderSpreadBps} bps`
-                  : "Live Reflector feed active"}
-              </p>
-            </TiltCard>
+              <TiltCard className="p-5 space-y-2">
+                <div className="flex items-center justify-between text-xs font-medium text-muted">
+                  <span>Spendable Yield ({activeCurrency})</span>
+                  <span className="px-2 py-0.5 rounded-md bg-accent text-white">
+                    Agent Pool
+                  </span>
+                </div>
+                <div className="text-2xl font-semibold krest-numeric text-ink">
+                  {loading
+                    ? "..."
+                    : `${formatStroops(
+                        activeBalances?.spendable_yield ?? "0"
+                      )} ${activeCurrency}`}
+                </div>
+                <p className="text-xs text-muted krest-numeric">
+                  {loading
+                    ? "Available for policy-cleared x402 APIs"
+                    : `Also ${formatStroops(
+                        secondaryBalances?.spendable_yield ?? "0"
+                      )} ${secondaryCurrency} spendable`}
+                </p>
+              </TiltCard>
 
-            <TiltCard className="p-5 space-y-2">
-              <div className="flex items-center justify-between text-xs font-medium text-muted">
-                <span>Settled x402 Payments</span>
-                <span className="px-2 py-0.5 rounded-md bg-secondary text-ink">
-                  On-Chain
-                </span>
-              </div>
-              <div className="text-2xl font-semibold krest-numeric text-ink">
-                {loading ? "..." : String(state?.explorer.receiptCount ?? 0)}
-              </div>
-              <p className="text-xs text-muted krest-numeric">
-                {loading
-                  ? "..."
-                  : `${formatStroops(
-                      state?.explorer.totalVolumeStroops ?? "0"
-                    )} XLM total settled`}
-              </p>
-            </TiltCard>
+              <TiltCard className="p-5 space-y-2">
+                <div className="flex items-center justify-between text-xs font-medium text-muted">
+                  <span>Guarded {activeCurrency} / USD</span>
+                  <span className="px-2 py-0.5 rounded-md bg-settled text-white">
+                    {activeOracleAsset?.guarded
+                      ? `${activeOracleAsset.guarded.sources_used}/${minSourcesRequired} CONSENSUS`
+                      : "SEP-40"}
+                  </span>
+                </div>
+                <div className="text-2xl font-semibold krest-numeric text-ink">
+                  {loading
+                    ? "..."
+                    : activeOracleAsset?.guarded
+                    ? `$${activeOracleAsset.guarded.formattedUsd}`
+                    : "—"}
+                </div>
+                <p className="text-xs text-muted krest-numeric">
+                  {activeOracleAsset?.guarded
+                    ? `Reflector + RedStone · ${activeOracleAsset.guarded.spread_bps} bps spread`
+                    : "Awaiting 2-provider quorum"}
+                </p>
+              </TiltCard>
+
+              <TiltCard className="p-5 space-y-2">
+                <div className="flex items-center justify-between text-xs font-medium text-muted">
+                  <span>Settled x402 Payments</span>
+                  <span className="px-2 py-0.5 rounded-md bg-secondary text-ink">
+                    Multi-Asset
+                  </span>
+                </div>
+                <div className="text-2xl font-semibold krest-numeric text-ink">
+                  {loading ? "..." : String(state?.explorer.receiptCount ?? 0)}
+                </div>
+                <p className="text-xs text-muted krest-numeric">
+                  {loading
+                    ? "..."
+                    : `${formatStroops(
+                        state?.explorer.usdcVolumeStroops ?? "0"
+                      )} USDC · ${formatStroops(
+                        state?.explorer.xlmVolumeStroops ?? "0"
+                      )} XLM`}
+                </p>
+              </TiltCard>
+            </div>
           </div>
         </section>
 
@@ -566,15 +623,16 @@ export function KrestDashboard() {
                   variant="secondary"
                   disabled={Boolean(actionBusy)}
                   onClick={() =>
-                    runVaultAction("Harvest +1.0 XLM Yield", {
+                    runVaultAction(`Harvest +1.0 ${activeCurrency} Yield`, {
                       action: "harvest_yield",
+                      currency: activeCurrency,
                       amountStroops: "10000000",
                     })
                   }
                 >
-                  {actionBusy === "Harvest +1.0 XLM Yield"
+                  {actionBusy === `Harvest +1.0 ${activeCurrency} Yield`
                     ? "Signing..."
-                    : "+1.0 XLM Yield"}
+                    : `+1.0 ${activeCurrency} Yield`}
                 </MagneticButton>
                 <MagneticButton
                   size="sm"
@@ -604,11 +662,12 @@ export function KrestDashboard() {
             <div className="rounded-2xl bg-card border border-border p-5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-medium">
                 <span className="text-ink">
-                  Capital Separation ({principalPct}% Locked Principal ·{" "}
+                  {activeCurrency} Capital Separation ({principalPct}% Locked Principal ·{" "}
                   {yieldPct}% Spendable Yield)
                 </span>
                 <span className="font-mono text-muted">
-                  Contract: {shortAddr(state?.contracts.agentVaultId ?? "")}
+                  SAC: {shortAddr(activeBalances?.tokenId ?? "")} · Vault:{" "}
+                  {shortAddr(state?.contracts.agentVaultId ?? "")}
                 </span>
               </div>
               <div className="w-full h-3.5 rounded-full bg-secondary overflow-hidden flex">
@@ -691,14 +750,14 @@ export function KrestDashboard() {
                   <div className="rounded-xl bg-canvas border border-border p-3.5 space-y-1">
                     <div className="text-xs text-muted">Per-Tx Limit</div>
                     <div className="text-lg font-semibold krest-numeric text-ink">
-                      {formatStroops(primaryAgent.max_per_tx)} XLM
+                      {formatStroops(primaryAgent.max_per_tx)} {activeCurrency}
                     </div>
                   </div>
                   <div className="rounded-xl bg-canvas border border-border p-3.5 space-y-1">
                     <div className="text-xs text-muted">Rolling 24h Usage</div>
                     <div className="text-lg font-semibold krest-numeric text-ink">
                       {formatStroops(primaryAgent.spent_in_window)} /{" "}
-                      {formatStroops(primaryAgent.daily_limit)} XLM
+                      {formatStroops(primaryAgent.daily_limit)}
                     </div>
                   </div>
                   <div className="rounded-xl bg-canvas border border-border p-3.5 space-y-1">
@@ -708,9 +767,9 @@ export function KrestDashboard() {
                     </div>
                   </div>
                   <div className="rounded-xl bg-canvas border border-border p-3.5 space-y-1">
-                    <div className="text-xs text-muted">Approved Merchant</div>
-                    <div className="text-sm font-mono text-ink truncate">
-                      {shortAddr(primaryAgent.allowed_merchants[0] ?? "")}
+                    <div className="text-xs text-muted">Allowed Rails</div>
+                    <div className="text-sm font-mono text-ink">
+                      {primaryAgent.allowed_tokens.length} SACs (USDC + XLM)
                     </div>
                   </div>
                 </div>
@@ -725,32 +784,32 @@ export function KrestDashboard() {
                       runVaultAction("Update Agent Policy", {
                         action: "update_policy",
                         agentAddress: primaryAgent.agent,
-                        maxPerTxStroops: toStroops(maxPerTxXlm),
-                        dailyLimitStroops: toStroops(dailyLimitXlm),
+                        maxPerTxStroops: toStroops(maxPerTxTokens),
+                        dailyLimitStroops: toStroops(dailyLimitTokens),
                         maxUsdPerTx7Dec: toStroops(maxUsdPerTx),
                       });
                     }}
                     className="rounded-xl bg-canvas border border-border p-4 grid grid-cols-1 sm:grid-cols-4 gap-3 items-end"
                   >
                     <label className="space-y-1 text-xs font-medium text-muted">
-                      <span>Max Per Tx (XLM)</span>
+                      <span>Max Per Tx ({activeCurrency})</span>
                       <input
                         type="number"
                         step="0.1"
                         min="0.1"
-                        value={maxPerTxXlm}
-                        onChange={(e) => setMaxPerTxXlm(e.target.value)}
+                        value={maxPerTxTokens}
+                        onChange={(e) => setMaxPerTxTokens(e.target.value)}
                         className="w-full px-3 py-2 rounded-lg bg-card border border-border text-sm text-ink krest-numeric"
                       />
                     </label>
                     <label className="space-y-1 text-xs font-medium text-muted">
-                      <span>24h Daily Limit (XLM)</span>
+                      <span>24h Daily Limit (Tokens)</span>
                       <input
                         type="number"
                         step="0.1"
                         min="0.1"
-                        value={dailyLimitXlm}
-                        onChange={(e) => setDailyLimitXlm(e.target.value)}
+                        value={dailyLimitTokens}
+                        onChange={(e) => setDailyLimitTokens(e.target.value)}
                         className="w-full px-3 py-2 rounded-lg bg-card border border-border text-sm text-ink krest-numeric"
                       />
                     </label>
@@ -784,25 +843,45 @@ export function KrestDashboard() {
         {/* SECTION 3: LIVE INTERACTIVE x402 / MPP AGENT TEST BENCH */}
         <ScrollReveal>
           <section id="bench" className="space-y-5 scroll-mt-24">
-            <div className="space-y-1">
-              <h2
-                className="font-semibold krest-display text-ink"
-                style={{ fontSize: "var(--krest-text-h2)" }}
-              >
-                Live x402 / MPP Agent Test Bench
-              </h2>
-              <p className="text-sm text-muted">
-                Trigger real Stellar Testnet transactions from the delegated
-                agent key. Watch compliant HTTP 402 calls settle, and adversarial
-                requests get blocked on-chain.
-              </p>
+            <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
+              <div className="space-y-1">
+                <h2
+                  className="font-semibold krest-display text-ink"
+                  style={{ fontSize: "var(--krest-text-h2)" }}
+                >
+                  Live x402 / MPP Agent Test Bench
+                </h2>
+                <p className="text-sm text-muted">
+                  Trigger real Stellar Testnet transactions in{" "}
+                  <strong>{activeCurrency}</strong> from the delegated agent
+                  key. Watch compliant HTTP 402 calls settle, and adversarial
+                  requests get blocked on-chain.
+                </p>
+              </div>
+              <div className="inline-flex items-center rounded-xl bg-card border border-border p-1 shrink-0">
+                {(["USDC", "XLM"] as const).map((cur) => (
+                  <button
+                    key={cur}
+                    type="button"
+                    data-interactive="true"
+                    onClick={() => setActiveCurrency(cur)}
+                    className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors ${
+                      activeCurrency === cur
+                        ? "bg-accent text-white"
+                        : "text-muted hover:text-ink"
+                    }`}
+                  >
+                    Settle in {cur}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
               {/* Left: 4 Scenario Buttons */}
               <div className="lg:col-span-5 rounded-2xl bg-card border border-border p-5 space-y-3">
                 <div className="text-xs font-semibold uppercase tracking-wider text-muted">
-                  Testnet Scenarios
+                  Testnet Scenarios ({activeCurrency} Rail)
                 </div>
 
                 <button
@@ -813,14 +892,17 @@ export function KrestDashboard() {
                   className="w-full text-left rounded-xl p-4 bg-accent text-white hover:bg-accent-hover transition-colors disabled:opacity-50 space-y-1"
                 >
                   <div className="flex items-center justify-between text-sm font-semibold">
-                    <span>1. Run Allowed x402 API Call (0.2 XLM)</span>
+                    <span>
+                      1. Run Allowed x402 API Call (
+                      {activeCurrency === "USDC" ? "0.25 USDC" : "0.20 XLM"})
+                    </span>
                     <span>
                       {benchBusy === "allowed_x402" ? "Settling..." : "Run →"}
                     </span>
                   </div>
                   <p className="text-xs text-white/85">
-                    Hits <code>/api/paid/market-brief</code> → HTTP 402 → Oracle
-                    Check → Testnet Tx → HTTP 200 Brief
+                    Hits <code>/api/paid/market-brief?currency={activeCurrency}</code>{" "}
+                    → HTTP 402 → 2-Oracle Check → Testnet Tx → HTTP 200 Brief
                   </p>
                 </button>
 
@@ -832,7 +914,9 @@ export function KrestDashboard() {
                   className="w-full text-left rounded-xl p-4 bg-canvas border border-border hover:border-blocked transition-colors disabled:opacity-50 space-y-1"
                 >
                   <div className="flex items-center justify-between text-sm font-semibold text-ink">
-                    <span>2. Simulate Overspend Attack (2.5 XLM)</span>
+                    <span>
+                      2. Simulate Overspend Attack (2.5 {activeCurrency})
+                    </span>
                     <span className="text-xs text-blocked">
                       {benchBusy === "attack_overspend"
                         ? "Testing..."
@@ -840,7 +924,8 @@ export function KrestDashboard() {
                     </span>
                   </div>
                   <p className="text-xs text-muted">
-                    Agent tries paying 2.5 XLM above its 1.0 XLM per-tx limit.
+                    Agent tries paying 2.5 {activeCurrency} above its 1.0{" "}
+                    {activeCurrency} per-tx limit.
                   </p>
                 </button>
 
@@ -873,7 +958,7 @@ export function KrestDashboard() {
                   className="w-full text-left rounded-xl p-4 bg-canvas border border-border hover:border-blocked transition-colors disabled:opacity-50 space-y-1"
                 >
                   <div className="flex items-center justify-between text-sm font-semibold text-ink">
-                    <span>4. Simulate Missing / Stale Oracle Feed</span>
+                    <span>4. Simulate Oracle Quorum Failure (EURC)</span>
                     <span className="text-xs text-blocked">
                       {benchBusy === "attack_oracle_fail"
                         ? "Testing..."
@@ -881,7 +966,8 @@ export function KrestDashboard() {
                     </span>
                   </div>
                   <p className="text-xs text-muted">
-                    Settlement aborts when OracleGuard refuses unsafe FX data.
+                    EURC has only 1 live Testnet feed; OracleGuard aborts below{" "}
+                    <code>min_sources = {minSourcesRequired}</code>.
                   </p>
                 </button>
               </div>
@@ -1001,18 +1087,22 @@ export function KrestDashboard() {
                   className="font-semibold krest-display text-ink"
                   style={{ fontSize: "var(--krest-text-h2)" }}
                 >
-                  OracleGuard SEP-40 &amp; RedStone Consensus
+                  OracleGuard 2-Provider On-Chain Consensus
                 </h2>
                 <p className="text-sm text-muted">
-                  Live on-chain prices normalized to 14 decimals. Rejects stale
+                  Live Reflector + RedStone SEP-40 Adapter medianized on-chain
+                  to 14 decimals. Requires{" "}
+                  <code>min_sources = {minSourcesRequired}</code>, rejects stale
                   timestamps (&gt;
-                  {state?.oracle.config.max_staleness_secs ?? 3600}s) and cross-feed
-                  spreads (&gt;{state?.oracle.config.max_deviation_bps ?? 250}{" "}
-                  bps).
+                  {state?.oracle.config.max_staleness_secs ?? 7200}s) and
+                  cross-provider spreads (&gt;
+                  {state?.oracle.config.max_deviation_bps ?? 250} bps).
                 </p>
               </div>
               <span className="text-xs font-mono text-muted">
-                Guard: {shortAddr(state?.contracts.oracleGuardId ?? "")}
+                Guard: {shortAddr(state?.contracts.oracleGuardId ?? "")} ·
+                Adapter:{" "}
+                {shortAddr(state?.contracts.redstoneSep40AdapterId ?? "")}
               </span>
             </div>
 
@@ -1025,7 +1115,7 @@ export function KrestDashboard() {
                     </span>
                     <span className="px-2.5 py-0.5 rounded-full bg-settled text-white text-xs font-semibold">
                       {asset.guarded
-                        ? `${asset.guarded.sources_used} SEP-40`
+                        ? `${asset.guarded.sources_used}/${minSourcesRequired} CONSENSUS`
                         : "—"}
                     </span>
                   </div>
@@ -1036,13 +1126,10 @@ export function KrestDashboard() {
 
                   <div className="pt-2 border-t border-border space-y-1.5 text-xs">
                     <div className="flex items-center justify-between">
-                      <span className="text-muted">Reflector Age</span>
+                      <span className="text-muted">On-Chain Spread</span>
                       <span className="font-mono text-ink">
-                        {asset.guarded && state
-                          ? relativeAge(
-                              asset.guarded.timestamp,
-                              state.fetchedAtUnix
-                            )
+                        {asset.guarded
+                          ? `${asset.guarded.spread_bps} bps`
                           : "—"}
                       </span>
                     </div>
@@ -1053,11 +1140,14 @@ export function KrestDashboard() {
                       </span>
                     </div>
                     <div className="flex items-center justify-between">
-                      <span className="text-muted">Cross-Provider Spread</span>
+                      <span className="text-muted">Consensus Age</span>
                       <span className="font-mono text-ink">
-                        {asset.crossProviderSpreadBps !== null
-                          ? `${asset.crossProviderSpreadBps} bps`
-                          : "Single Feed"}
+                        {asset.guarded && state
+                          ? relativeAge(
+                              asset.guarded.timestamp,
+                              state.fetchedAtUnix
+                            )
+                          : "—"}
                       </span>
                     </div>
                   </div>
@@ -1131,7 +1221,10 @@ export function KrestDashboard() {
                           {r.payment_ref}
                         </td>
                         <td className="py-3.5 px-4 krest-numeric font-semibold text-ink">
-                          {formatStroops(r.amount)} XLM
+                          {formatStroops(r.amount)}{" "}
+                          <span className="text-xs font-mono text-muted">
+                            {r.assetSymbol}
+                          </span>
                         </td>
                         <td className="py-3.5 px-4 krest-numeric text-muted">
                           {format14DecUsd(r.oracle_price_14dec)}
@@ -1170,7 +1263,7 @@ export function KrestDashboard() {
                     </span>
                   </div>
                   <div className="text-lg font-semibold krest-numeric text-ink">
-                    {formatStroops(r.amount)} XLM
+                    {formatStroops(r.amount)} {r.assetSymbol}
                   </div>
                   <div className="text-xs text-muted flex justify-between">
                     <span>Oracle: {format14DecUsd(r.oracle_price_14dec)}</span>
@@ -1202,7 +1295,7 @@ export function KrestDashboard() {
               </p>
             </div>
             <code className="px-3.5 py-2 rounded-xl bg-canvas border border-border text-xs font-mono text-ink overflow-x-auto">
-              npm run cli -- pay http://localhost:3000/api/paid/market-brief
+              npm run cli -- pay &quot;http://localhost:3000/api/paid/market-brief?currency=USDC&quot;
             </code>
           </div>
           <div className="pt-3 border-t border-border flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
@@ -1218,6 +1311,16 @@ export function KrestDashboard() {
                   className="hover:text-accent"
                 >
                   OracleGuard Contract →
+                </a>
+              )}
+              {state?.contracts.redstoneAdapterExplorerUrl && (
+                <a
+                  href={state.contracts.redstoneAdapterExplorerUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="hover:text-accent"
+                >
+                  RedStone Adapter →
                 </a>
               )}
               {state?.contracts.agentVaultExplorerUrl && (

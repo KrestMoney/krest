@@ -213,3 +213,55 @@ fn test_non_admin_cannot_set_feeds() {
 
     guard.set_feeds(&Vec::from_array(&env, [f1]));
 }
+
+#[contract]
+pub struct MockRedStoneMultiFeed;
+
+#[contractimpl]
+impl MockRedStoneMultiFeed {
+    pub fn read_price_data_for_feed(
+        env: Env,
+        feed_id: soroban_sdk::String,
+    ) -> redstone_sep40_adapter::PriceData {
+        let price_u128: u128 = if feed_id == soroban_sdk::String::from_str(&env, "XLM") {
+            12_000_000
+        } else if feed_id == soroban_sdk::String::from_str(&env, "USDC") {
+            99_990_000
+        } else {
+            panic!("unsupported feed")
+        };
+        redstone_sep40_adapter::PriceData {
+            package_timestamp: 1_699_999_920_000, // milliseconds
+            price: soroban_sdk::U256::from_u128(&env, price_u128),
+            write_timestamp: 1_699_999_930_000,
+        }
+    }
+}
+
+#[test]
+fn test_redstone_sep40_adapter_two_provider_consensus_with_reflector() {
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().with_mut(|li| {
+        li.timestamp = 1_700_000_000;
+    });
+
+    let (admin, guard) = setup_guard(&env, 600, 250, 2);
+
+    // Provider 1: Reflector (14 decimals): XLM = $0.1210
+    let reflector_id = deploy_mock_feed(&env, 14, 12_100_000_000_000, 1_699_999_950, true);
+
+    // Provider 2: RedStone Multi-Feed (8 decimals, ms timestamp): XLM = $0.1200 wrapped via adapter
+    let redstone_raw = env.register(MockRedStoneMultiFeed, ());
+    let adapter_id = env.register(redstone_sep40_adapter::RedStoneSep40Adapter, ());
+    let adapter = redstone_sep40_adapter::RedStoneSep40AdapterClient::new(&env, &adapter_id);
+    adapter.initialize(&admin, &redstone_raw, &8);
+
+    guard.set_feeds(&Vec::from_array(&env, [reflector_id, adapter_id]));
+
+    let res = guard.get_guarded_price(&Asset::Other(Symbol::new(&env, "XLM")));
+    assert_eq!(res.sources_used, 2);
+    assert_eq!(res.decimals, 14);
+    assert_eq!(res.price, 12_050_000_000_000); // exact median of 0.1200 and 0.1210
+    assert_eq!(res.spread_bps, 82); // 0.82% spread < 2.5% cap
+}

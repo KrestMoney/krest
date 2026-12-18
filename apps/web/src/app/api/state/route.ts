@@ -9,19 +9,6 @@ import { getServerKrestContext } from "@/lib/server-krest";
 
 export const dynamic = "force-dynamic";
 
-function computeCrossSpreadBps(
-  reflectorPrice14Dec: string | null,
-  redstonePrice8Dec: string | null
-): number | null {
-  if (!reflectorPrice14Dec || !redstonePrice8Dec) return null;
-  const r14 = BigInt(reflectorPrice14Dec);
-  const rs14 = BigInt(redstonePrice8Dec) * 1_000_000n;
-  if (r14 <= 0n || rs14 <= 0n) return null;
-  const diff = r14 > rs14 ? r14 - rs14 : rs14 - r14;
-  const avg = (r14 + rs14) / 2n;
-  return Number((diff * 10_000n) / avg);
-}
-
 export async function GET() {
   try {
     const { config, client } = getServerKrestContext();
@@ -30,29 +17,31 @@ export async function GET() {
       oracleConfig,
       oracleFeeds,
       vaultConfig,
-      balances,
+      xlmBalances,
+      usdcBalances,
       agentAddresses,
       receiptCount,
       receipts,
+      usdcGuarded,
       xlmGuarded,
-      eurcGuarded,
       btcGuarded,
-      rsXlm,
       rsUsdc,
+      rsXlm,
       rsBtc,
     ] = await Promise.all([
       client.getOracleConfig(),
       client.getOracleFeeds(),
       client.getVaultConfig(),
       client.getVaultBalances(config.nativeXlmSacId),
+      client.getVaultBalances(config.usdcSacId),
       client.listAgents(),
       client.getReceiptCount(),
       client.listReceipts(30),
+      client.getGuardedPrice("USDC").catch(() => null),
       client.getGuardedPrice("XLM").catch(() => null),
-      client.getGuardedPrice("EURC").catch(() => null),
       client.getGuardedPrice("BTC").catch(() => null),
-      client.getRedstonePrice("XLM"),
       client.getRedstonePrice("USDC"),
+      client.getRedstonePrice("XLM"),
       client.getRedstonePrice("BTC"),
     ]);
 
@@ -60,10 +49,17 @@ export async function GET() {
       agentAddresses.map((addr) => client.getAgentPolicy(addr))
     );
 
-    const totalVolumeStroops = receipts.reduce(
-      (sum, r) => sum + BigInt(r.amount),
-      0n
-    );
+    const enrichedReceipts = receipts.map((r) => ({
+      ...r,
+      assetSymbol: r.token === config.usdcSacId ? "USDC" : "XLM",
+    }));
+
+    const xlmVolumeStroops = enrichedReceipts
+      .filter((r) => r.assetSymbol === "XLM")
+      .reduce((sum, r) => sum + BigInt(r.amount), 0n);
+    const usdcVolumeStroops = enrichedReceipts
+      .filter((r) => r.assetSymbol === "USDC")
+      .reduce((sum, r) => sum + BigInt(r.amount), 0n);
 
     return NextResponse.json({
       network: config.network,
@@ -71,11 +67,18 @@ export async function GET() {
       horizonUrl: config.horizonUrl,
       contracts: {
         oracleGuardId: config.oracleGuardId,
+        redstoneSep40AdapterId: config.redstoneSep40AdapterId,
         agentVaultId: config.agentVaultId,
         nativeXlmSacId: config.nativeXlmSacId,
+        usdcSacId: config.usdcSacId,
+        usdcIssuerAddress: config.usdcIssuerAddress,
         oracleGuardExplorerUrl: getStellarExpertContractUrl(
           config.network,
           config.oracleGuardId
+        ),
+        redstoneAdapterExplorerUrl: getStellarExpertContractUrl(
+          config.network,
+          config.redstoneSep40AdapterId
         ),
         agentVaultExplorerUrl: getStellarExpertContractUrl(
           config.network,
@@ -99,7 +102,25 @@ export async function GET() {
         config: oracleConfig,
         feeds: oracleFeeds,
         redstoneContractId: config.redstoneOracle,
+        redstoneAdapterId: config.redstoneSep40AdapterId,
         assets: [
+          {
+            symbol: "USDC",
+            guarded: usdcGuarded
+              ? {
+                  ...usdcGuarded,
+                  formattedUsd: format14DecPriceToUsd(usdcGuarded.price),
+                }
+              : null,
+            redstone: rsUsdc
+              ? {
+                  ...rsUsdc,
+                  formattedUsd: format14DecPriceToUsd(
+                    (BigInt(rsUsdc.price) * 1_000_000n).toString()
+                  ),
+                }
+              : null,
+          },
           {
             symbol: "XLM",
             guarded: xlmGuarded
@@ -116,21 +137,6 @@ export async function GET() {
                   ),
                 }
               : null,
-            crossProviderSpreadBps: computeCrossSpreadBps(
-              xlmGuarded?.price ?? null,
-              rsXlm?.price ?? null
-            ),
-          },
-          {
-            symbol: "EURC",
-            guarded: eurcGuarded
-              ? {
-                  ...eurcGuarded,
-                  formattedUsd: format14DecPriceToUsd(eurcGuarded.price),
-                }
-              : null,
-            redstone: null,
-            crossProviderSpreadBps: null,
           },
           {
             symbol: "BTC",
@@ -148,36 +154,34 @@ export async function GET() {
                   ),
                 }
               : null,
-            crossProviderSpreadBps: computeCrossSpreadBps(
-              btcGuarded?.price ?? null,
-              rsBtc?.price ?? null
-            ),
           },
         ],
-        redstoneUsdc: rsUsdc
-          ? {
-              ...rsUsdc,
-              formattedUsd: format14DecPriceToUsd(
-                (BigInt(rsUsdc.price) * 1_000_000n).toString()
-              ),
-            }
-          : null,
       },
       vault: {
         config: vaultConfig,
-        balances: {
-          ...balances,
-          principalFormatted: formatStroopsToToken(balances.principal_locked),
-          yieldFormatted: formatStroopsToToken(balances.spendable_yield),
-          totalFormatted: formatStroopsToToken(balances.total_balance),
+        balancesByCurrency: {
+          USDC: {
+            tokenId: config.usdcSacId,
+            ...usdcBalances,
+            principalFormatted: formatStroopsToToken(usdcBalances.principal_locked),
+            yieldFormatted: formatStroopsToToken(usdcBalances.spendable_yield),
+            totalFormatted: formatStroopsToToken(usdcBalances.total_balance),
+          },
+          XLM: {
+            tokenId: config.nativeXlmSacId,
+            ...xlmBalances,
+            principalFormatted: formatStroopsToToken(xlmBalances.principal_locked),
+            yieldFormatted: formatStroopsToToken(xlmBalances.spendable_yield),
+            totalFormatted: formatStroopsToToken(xlmBalances.total_balance),
+          },
         },
         agents,
       },
       explorer: {
         receiptCount,
-        totalVolumeStroops: totalVolumeStroops.toString(),
-        totalVolumeFormatted: formatStroopsToToken(totalVolumeStroops),
-        receipts,
+        usdcVolumeStroops: usdcVolumeStroops.toString(),
+        xlmVolumeStroops: xlmVolumeStroops.toString(),
+        receipts: enrichedReceipts,
       },
       fetchedAtUnix: Math.floor(Date.now() / 1000),
     });

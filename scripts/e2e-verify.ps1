@@ -22,20 +22,38 @@ try {
   if (-not $ready) { throw "Next.js server failed to start on $baseUrl" }
   Write-Output "Server ready (HTTP 200 on /)."
 
-  Write-Output "2) Probing GET /api/state (live Stellar Testnet RPC)..."
-  $state1 = (Invoke-WebRequest -Uri "$baseUrl/api/state" -UseBasicParsing -TimeoutSec 30).Content | ConvertFrom-Json
-  if (-not $state1.contracts.oracleGuardId -or -not $state1.contracts.agentVaultId) {
+  Write-Output "2) Probing GET /api/state (live Stellar Testnet RPC + 2-provider oracle quorum)..."
+  try {
+    $state1 = (Invoke-WebRequest -Uri "$baseUrl/api/state" -UseBasicParsing -TimeoutSec 30).Content | ConvertFrom-Json
+  } catch {
+    $errBody = ""
+    if ($_.Exception.Response) {
+      $sr = New-Object System.IO.StreamReader($_.Exception.Response.GetResponseStream())
+      $errBody = $sr.ReadToEnd()
+    }
+    throw "GET /api/state failed: $($_.Exception.Message) | Body: $errBody"
+  }
+  if (-not $state1.contracts.oracleGuardId -or -not $state1.contracts.agentVaultId -or -not $state1.contracts.redstoneSep40AdapterId) {
     throw "Missing contract IDs in /api/state"
   }
+  $usdcEntry = $state1.oracle.assets | Where-Object { $_.symbol -eq "USDC" }
   $xlmEntry = $state1.oracle.assets | Where-Object { $_.symbol -eq "XLM" }
-  if (-not $xlmEntry.guarded.price) { throw "Missing live XLM guarded price" }
+  if (-not $usdcEntry.guarded.price -or [int]$usdcEntry.guarded.sources_used -lt 2) {
+    throw "Expected 2-provider consensus for USDC, got: $($usdcEntry | ConvertTo-Json -Compress)"
+  }
+  if (-not $xlmEntry.guarded.price -or [int]$xlmEntry.guarded.sources_used -lt 2) {
+    throw "Expected 2-provider consensus for XLM, got: $($xlmEntry | ConvertTo-Json -Compress)"
+  }
+  if ([bigint]$state1.vault.balancesByCurrency.USDC.spendable_yield -le 0 -or [bigint]$state1.vault.balancesByCurrency.XLM.spendable_yield -le 0) {
+    throw "Expected positive spendable yield for both USDC and XLM in /api/state"
+  }
   $initialReceipts = [int]$state1.explorer.receiptCount
-  Write-Output "Live /api/state OK | XLM=$($xlmEntry.guarded.formattedUsd) | Receipts=$initialReceipts"
+  Write-Output "Live /api/state OK | USDC=$($usdcEntry.guarded.formattedUsd) ($($usdcEntry.guarded.sources_used) sources, $($usdcEntry.guarded.spread_bps) bps) | XLM=$($xlmEntry.guarded.formattedUsd) ($($xlmEntry.guarded.sources_used) sources, $($xlmEntry.guarded.spread_bps) bps) | Receipts=$initialReceipts"
 
-  Write-Output "3) Probing GET /api/paid/market-brief without payment (expect HTTP 402)..."
+  Write-Output "3) Probing GET /api/paid/market-brief?currency=USDC without payment (expect HTTP 402)..."
   $got402 = $false
   try {
-    $null = Invoke-WebRequest -Uri "$baseUrl/api/paid/market-brief" -UseBasicParsing -TimeoutSec 15
+    $null = Invoke-WebRequest -Uri "$baseUrl/api/paid/market-brief?currency=USDC" -UseBasicParsing -TimeoutSec 15
   } catch {
     $resp = $_.Exception.Response
     if ($resp -and [int]$resp.StatusCode -eq 402) {
@@ -48,31 +66,37 @@ try {
       throw
     }
   }
-  if (-not $got402) { throw "Expected HTTP 402 from unpaid /api/paid/market-brief" }
+  if (-not $got402) { throw "Expected HTTP 402 from unpaid /api/paid/market-brief?currency=USDC" }
 
-  Write-Output "4) Executing live x402 CLI checkout (402 -> Stellar Testnet tx -> 200)..."
-  $cliOut = (& npm run cli -- pay "$baseUrl/api/paid/market-brief" | Out-String)
+  Write-Output "4) Executing live USDC x402 CLI checkout (402 -> 2-Oracle Guard -> Stellar Testnet USDC Tx -> 200)..."
+  $cliOut = (& npm run cli -- pay "$baseUrl/api/paid/market-brief?currency=USDC" | Out-String)
   if ($LASTEXITCODE -ne 0) { throw "CLI checkout failed: $cliOut" }
   $jsonStart = $cliOut.IndexOf("{")
   if ($jsonStart -lt 0) { throw "CLI output missing JSON: $cliOut" }
   $cliRes = $cliOut.Substring($jsonStart) | ConvertFrom-Json
-  if ($cliRes.finalStatus -ne 200 -or -not $cliRes.body.unlocked) {
-    throw "Expected finalStatus 200 and unlocked=true from CLI checkout"
+  if ($cliRes.finalStatus -ne 200 -or -not $cliRes.body.unlocked -or $cliRes.body.settledBy.assetSymbol -ne "USDC") {
+    throw "Expected finalStatus 200, unlocked=true, and USDC settlement from CLI checkout"
   }
-  Write-Output "Live CLI x402 checkout SETTLED! Tx=$($cliRes.payment.txHash) | Receipt=#$($cliRes.payment.receipt.payment_id)"
+  Write-Output "Live CLI USDC x402 checkout SETTLED! Tx=$($cliRes.payment.txHash) | Receipt=#$($cliRes.payment.receipt.payment_id)"
 
   Write-Output "5) Testing live Soroban adversarial rejections via POST /api/agent/run..."
-  $overspend = (Invoke-WebRequest -Uri "$baseUrl/api/agent/run" -Method Post -ContentType "application/json" -Body '{"scenario":"attack_overspend"}' -UseBasicParsing -TimeoutSec 30).Content | ConvertFrom-Json
+  $overspend = (Invoke-WebRequest -Uri "$baseUrl/api/agent/run" -Method Post -ContentType "application/json" -Body '{"scenario":"attack_overspend","currency":"USDC"}' -UseBasicParsing -TimeoutSec 30).Content | ConvertFrom-Json
   if (-not $overspend.blockedOnChain -or $overspend.parsed.errorName -ne "ExceedsPerTxLimit") {
     throw "Expected ExceedsPerTxLimit block, got: $($overspend | ConvertTo-Json -Compress)"
   }
   Write-Output "Overspend blocked on-chain: $($overspend.parsed.message)"
 
-  $rogue = (Invoke-WebRequest -Uri "$baseUrl/api/agent/run" -Method Post -ContentType "application/json" -Body '{"scenario":"attack_rogue_merchant"}' -UseBasicParsing -TimeoutSec 30).Content | ConvertFrom-Json
+  $rogue = (Invoke-WebRequest -Uri "$baseUrl/api/agent/run" -Method Post -ContentType "application/json" -Body '{"scenario":"attack_rogue_merchant","currency":"USDC"}' -UseBasicParsing -TimeoutSec 30).Content | ConvertFrom-Json
   if (-not $rogue.blockedOnChain -or $rogue.parsed.errorName -ne "MerchantNotAllowed") {
     throw "Expected MerchantNotAllowed block, got: $($rogue | ConvertTo-Json -Compress)"
   }
   Write-Output "Rogue merchant blocked on-chain: $($rogue.parsed.message)"
+
+  $oracleFail = (Invoke-WebRequest -Uri "$baseUrl/api/agent/run" -Method Post -ContentType "application/json" -Body '{"scenario":"attack_oracle_fail","currency":"USDC"}' -UseBasicParsing -TimeoutSec 30).Content | ConvertFrom-Json
+  if (-not $oracleFail.blockedOnChain -or $oracleFail.parsed.errorName -ne "OracleCheckFailed") {
+    throw "Expected OracleCheckFailed (#13) block for 1-source EURC, got: $($oracleFail | ConvertTo-Json -Compress)"
+  }
+  Write-Output "Oracle quorum failure (EURC < 2 sources) blocked on-chain: $($oracleFail.parsed.message)"
 
   Write-Output "6) Confirming receipt count incremented on-chain..."
   $state2 = (Invoke-WebRequest -Uri "$baseUrl/api/state" -UseBasicParsing -TimeoutSec 30).Content | ConvertFrom-Json

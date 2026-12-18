@@ -12,25 +12,31 @@ import { getRedeemedTxSet, getServerKrestContext } from "@/lib/server-krest";
 
 export const dynamic = "force-dynamic";
 
-const PRICE_STROOPS = 2_000_000n; // 0.2000000 XLM
-
 export async function GET(req: NextRequest) {
   try {
     const { config, client } = getServerKrestContext();
-    const paymentRef = `x402_${Date.now().toString(36).slice(-5)}`;
+    const currencyParam = (
+      req.nextUrl.searchParams.get("currency") ?? "USDC"
+    ).toUpperCase();
+    const isUsdc = currencyParam !== "XLM";
+
+    const assetSymbol = isUsdc ? "USDC" : "XLM";
+    const tokenId = isUsdc ? config.usdcSacId : config.nativeXlmSacId;
+    const priceStroops = isUsdc ? 2_500_000n : 2_000_000n; // 0.25 USDC or 0.20 XLM
+    const paymentRef = `${isUsdc ? "usdc" : "xlm"}_${Date.now().toString(36).slice(-4)}`;
 
     const challenge: X402Challenge = {
       protocol: "x402/stellar-soroban",
       network: config.network,
       vaultContractId: config.agentVaultId,
       merchant: config.demoMerchantAddress,
-      token: config.nativeXlmSacId,
-      assetSymbol: "XLM",
+      token: tokenId,
+      assetSymbol,
       assetDecimals: 7,
-      amountStroops: PRICE_STROOPS.toString(),
-      oracleAssetSymbol: "XLM",
+      amountStroops: priceStroops.toString(),
+      oracleAssetSymbol: assetSymbol,
       paymentRef,
-      resource: "/api/paid/market-brief",
+      resource: `/api/paid/market-brief?currency=${assetSymbol}`,
       expiresAtUnix: Math.floor(Date.now() / 1000) + 300,
     };
 
@@ -44,8 +50,7 @@ export async function GET(req: NextRequest) {
         {
           error: "Payment Required",
           protocol: challenge.protocol,
-          message:
-            "Settle 0.2000000 XLM via Krest AgentVault and resubmit with X-Payment header.",
+          message: `Settle ${formatStroopsToToken(priceStroops)} ${assetSymbol} via Krest AgentVault (2-provider Reflector + RedStone oracle guard) and resubmit with X-Payment header.`,
           challenge,
         },
         {
@@ -70,26 +75,26 @@ export async function GET(req: NextRequest) {
 
     const verifiedReceipt = await client.verifyAgentPaymentTx(proof.txHash, {
       merchant: config.demoMerchantAddress,
-      token: config.nativeXlmSacId,
-      minAmountStroops: PRICE_STROOPS,
+      token: tokenId,
+      minAmountStroops: priceStroops,
     });
     redeemed.add(proof.txHash);
 
-    const [xlmGuarded, eurcGuarded, btcGuarded, rsXlm] = await Promise.all([
+    const [usdcGuarded, xlmGuarded, btcGuarded] = await Promise.all([
+      client.getGuardedPrice("USDC"),
       client.getGuardedPrice("XLM"),
-      client.getGuardedPrice("EURC"),
       client.getGuardedPrice("BTC"),
-      client.getRedstonePrice("XLM"),
     ]);
 
     return NextResponse.json({
       unlocked: true,
-      resource: "/api/paid/market-brief",
+      resource: challenge.resource,
       settledBy: {
         txHash: proof.txHash,
         explorerUrl: getStellarExpertTxUrl(config.network, proof.txHash),
         paymentId: verifiedReceipt.payment_id,
-        paidAmountXlm: formatStroopsToToken(verifiedReceipt.amount),
+        assetSymbol,
+        paidAmount: `${formatStroopsToToken(verifiedReceipt.amount)} ${assetSymbol}`,
         oraclePriceUsdAtSettlement: format14DecPriceToUsd(
           verifiedReceipt.oracle_price_14dec
         ),
@@ -100,17 +105,25 @@ export async function GET(req: NextRequest) {
         generatedAt: new Date().toISOString(),
         network: config.network,
         oracleGuardId: config.oracleGuardId,
+        consensusQuorum: "2/2 Live Providers (Reflector + RedStone)",
         feeds: {
-          XLM_USD: format14DecPriceToUsd(xlmGuarded.price),
-          EURC_USD: format14DecPriceToUsd(eurcGuarded.price),
-          BTC_USD: format14DecPriceToUsd(btcGuarded.price),
-          REDSTONE_XLM_USD: rsXlm
-            ? format14DecPriceToUsd(
-                (BigInt(rsXlm.price) * 1_000_000n).toString()
-              )
-            : null,
+          USDC_USD: {
+            price: format14DecPriceToUsd(usdcGuarded.price),
+            sources: usdcGuarded.sources_used,
+            spreadBps: usdcGuarded.spread_bps,
+          },
+          XLM_USD: {
+            price: format14DecPriceToUsd(xlmGuarded.price),
+            sources: xlmGuarded.sources_used,
+            spreadBps: xlmGuarded.spread_bps,
+          },
+          BTC_USD: {
+            price: format14DecPriceToUsd(btcGuarded.price),
+            sources: btcGuarded.sources_used,
+            spreadBps: btcGuarded.spread_bps,
+          },
         },
-        summary: `Live Protocol 30 oracle snapshot settled autonomously via Krest AgentVault payment #${verifiedReceipt.payment_id}.`,
+        summary: `Live 2-provider Protocol 30 oracle intelligence settled autonomously in ${assetSymbol} via Krest AgentVault receipt #${verifiedReceipt.payment_id}.`,
       },
     });
   } catch (err) {

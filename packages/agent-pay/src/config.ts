@@ -7,12 +7,15 @@ export interface KrestConfig {
   rpcUrl: string;
   horizonUrl: string;
   oracleGuardId: string;
+  redstoneSep40AdapterId: string;
   agentVaultId: string;
   reflectorCryptoOracle: string;
   reflectorFxOracle: string;
   reflectorDexOracle: string;
   redstoneOracle: string;
   nativeXlmSacId: string;
+  usdcSacId: string;
+  usdcIssuerAddress: string;
   deployerAddress: string;
   demoAgentAddress: string;
   demoMerchantAddress: string;
@@ -47,12 +50,15 @@ export function loadKrestConfig(
     rpcUrl: requireEnv(env, "NEXT_PUBLIC_STELLAR_RPC_URL"),
     horizonUrl: requireEnv(env, "NEXT_PUBLIC_STELLAR_HORIZON_URL"),
     oracleGuardId: requireEnv(env, "NEXT_PUBLIC_ORACLE_GUARD_CONTRACT_ID"),
+    redstoneSep40AdapterId: requireEnv(env, "NEXT_PUBLIC_REDSTONE_SEP40_ADAPTER_ID"),
     agentVaultId: requireEnv(env, "NEXT_PUBLIC_AGENT_VAULT_CONTRACT_ID"),
     reflectorCryptoOracle: requireEnv(env, "NEXT_PUBLIC_REFLECTOR_CRYPTO_ORACLE"),
     reflectorFxOracle: requireEnv(env, "NEXT_PUBLIC_REFLECTOR_FX_ORACLE"),
     reflectorDexOracle: requireEnv(env, "NEXT_PUBLIC_REFLECTOR_DEX_ORACLE"),
     redstoneOracle: requireEnv(env, "NEXT_PUBLIC_REDSTONE_ORACLE"),
     nativeXlmSacId: requireEnv(env, "NEXT_PUBLIC_NATIVE_XLM_SAC_ID"),
+    usdcSacId: requireEnv(env, "NEXT_PUBLIC_USDC_SAC_ID"),
+    usdcIssuerAddress: requireEnv(env, "NEXT_PUBLIC_USDC_ISSUER_ADDRESS"),
     deployerAddress: requireEnv(env, "NEXT_PUBLIC_DEPLOYER_ADDRESS"),
     demoAgentAddress: requireEnv(env, "NEXT_PUBLIC_DEMO_AGENT_ADDRESS"),
     demoMerchantAddress: requireEnv(env, "NEXT_PUBLIC_DEMO_MERCHANT_ADDRESS"),

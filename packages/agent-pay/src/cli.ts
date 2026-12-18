@@ -67,9 +67,19 @@ async function main(): Promise<void> {
   const client = new KrestVaultClient(config);
 
   if (command === "status") {
-    const [vaultConfig, balances, xlmPrice, policy, receiptCount] = await Promise.all([
+    const [
+      vaultConfig,
+      usdcBalances,
+      xlmBalances,
+      usdcPrice,
+      xlmPrice,
+      policy,
+      receiptCount,
+    ] = await Promise.all([
       client.getVaultConfig(),
-      client.getVaultBalances(),
+      client.getVaultBalances(config.usdcSacId),
+      client.getVaultBalances(config.nativeXlmSacId),
+      client.getGuardedPrice("USDC"),
       client.getGuardedPrice("XLM"),
       client.getAgentPolicy(config.demoAgentAddress),
       client.getReceiptCount(),
@@ -80,17 +90,40 @@ async function main(): Promise<void> {
         {
           network: config.network,
           oracleGuardId: config.oracleGuardId,
+          redstoneSep40AdapterId: config.redstoneSep40AdapterId,
           agentVaultId: config.agentVaultId,
           paused: vaultConfig.paused,
-          principalLockedXlm: formatStroopsToToken(balances.principal_locked),
-          spendableYieldXlm: formatStroopsToToken(balances.spendable_yield),
-          xlmUsdGuarded: format14DecPriceToUsd(xlmPrice.price),
+          vaultBalances: {
+            USDC: {
+              tokenId: config.usdcSacId,
+              principalLocked: formatStroopsToToken(usdcBalances.principal_locked),
+              spendableYield: formatStroopsToToken(usdcBalances.spendable_yield),
+            },
+            XLM: {
+              tokenId: config.nativeXlmSacId,
+              principalLocked: formatStroopsToToken(xlmBalances.principal_locked),
+              spendableYield: formatStroopsToToken(xlmBalances.spendable_yield),
+            },
+          },
+          oracleConsensus: {
+            USDC: {
+              usd: format14DecPriceToUsd(usdcPrice.price),
+              sourcesUsed: usdcPrice.sources_used,
+              spreadBps: usdcPrice.spread_bps,
+            },
+            XLM: {
+              usd: format14DecPriceToUsd(xlmPrice.price),
+              sourcesUsed: xlmPrice.sources_used,
+              spreadBps: xlmPrice.spread_bps,
+            },
+          },
           demoAgent: {
             address: policy.agent,
             frozen: policy.frozen,
-            maxPerTxXlm: formatStroopsToToken(policy.max_per_tx),
-            dailyLimitXlm: formatStroopsToToken(policy.daily_limit),
-            spentInWindowXlm: formatStroopsToToken(policy.spent_in_window),
+            maxPerTx: formatStroopsToToken(policy.max_per_tx),
+            dailyLimit: formatStroopsToToken(policy.daily_limit),
+            spentInWindow: formatStroopsToToken(policy.spent_in_window),
+            allowedTokens: policy.allowed_tokens.length,
           },
           receiptCount,
         },

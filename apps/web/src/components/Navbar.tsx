@@ -6,8 +6,10 @@ import { DropdownMenu, type DropdownItem } from "@/components/interactions/Dropd
 interface NavbarProps {
   network: string;
   oracleGuardId?: string;
+  redstoneSep40AdapterId?: string;
   agentVaultId?: string;
   oracleGuardExplorerUrl?: string;
+  redstoneAdapterExplorerUrl?: string;
   agentVaultExplorerUrl?: string;
   oracleGuardLabUrl?: string;
   agentVaultLabUrl?: string;
@@ -24,8 +26,10 @@ const NAV_LINKS = [
 export function Navbar({
   network,
   oracleGuardId,
+  redstoneSep40AdapterId,
   agentVaultId,
   oracleGuardExplorerUrl,
+  redstoneAdapterExplorerUrl,
   agentVaultExplorerUrl,
   oracleGuardLabUrl,
   agentVaultLabUrl,
@@ -64,6 +68,16 @@ export function Navbar({
             label: "OracleGuard · Stellar Expert",
             sublabel: oracleGuardId,
             href: oracleGuardExplorerUrl,
+            external: true,
+          },
+        ]
+      : []),
+    ...(redstoneAdapterExplorerUrl
+      ? [
+          {
+            label: "RedStoneSep40Adapter · Stellar Expert",
+            sublabel: redstoneSep40AdapterId,
+            href: redstoneAdapterExplorerUrl,
             external: true,
           },
         ]

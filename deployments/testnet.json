@@ -10,7 +10,8 @@
     "nativeXlmSacId":  "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
     "contracts":  {
                       "oracleGuardId":  "CBOIJ4HV2UB7GJ2CCPEONLDRN4JXSDTWETGW6M3VDXXZADRAHOSSCRW6",
-                      "agentVaultId":  "CBFQGC3WRGBF2QSOROH3R4I2Y27DQME4R5TQADMZFYWWPSMHNE4674XF"
+                      "agentVaultId":  "CBFQGC3WRGBF2QSOROH3R4I2Y27DQME4R5TQADMZFYWWPSMHNE4674XF",
+                      "redstoneSep40AdapterId":  "CAH6IPWWNR3X5VO6ZAFRUS4WCYW2CA4UOQW7D73D6PFVAZUUY5KHGKSA"
                   },
     "oracles":  {
                     "reflectorCrypto":  "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63",
@@ -54,6 +55,44 @@
                                                            "principal_locked":  "100000000",
                                                            "spendable_yield":  "48000000",
                                                            "total_balance":  "148000000"
-                                                       }
-                     }
+                                                       },
+                         "twoSourceXlm":  {
+                                              "decimals":  14,
+                                              "price":  "11732956125171",
+                                              "sources_used":  2,
+                                              "spread_bps":  26,
+                                              "timestamp":  1797619200
+                                          },
+                         "twoSourceUsdc":  {
+                                               "decimals":  14,
+                                               "price":  "99983210620656",
+                                               "sources_used":  2,
+                                               "spread_bps":  0,
+                                               "timestamp":  1797619200
+                                           },
+                         "twoSourceBtc":  {
+                                              "decimals":  14,
+                                              "price":  "4578026389912331692",
+                                              "sources_used":  2,
+                                              "spread_bps":  13,
+                                              "timestamp":  1797619200
+                                          },
+                         "firstUsdcPaymentReceipt":  {
+                                                         "agent":  "GAUVQ5GM7IXPIGDUIU4H6YIDQTIQ3K7AOO23TJWGACOLIHW4SQ3GXYCP",
+                                                         "amount":  "2500000",
+                                                         "merchant":  "GC3HPPCDS72MZS3AFCUKQ4TS3OGLGV7BPLSRFOP4VYV63WGTPDFAK23O",
+                                                         "oracle_price_14dec":  "99983210620656",
+                                                         "payment_id":  3,
+                                                         "payment_ref":  "x402_usdc",
+                                                         "timestamp":  1797619395,
+                                                         "token":  "CD7724ZI6PJFZQQBHZEXIHIQCE5ZVW6ODTIX3VLLHKIXHWLPLPQDX73V"
+                                                     },
+                         "usdcVaultBalances":  {
+                                                   "principal_locked":  "1000000000",
+                                                   "spendable_yield":  "247500000",
+                                                   "total_balance":  "1247500000"
+                                               }
+                     },
+    "usdcSacId":  "CD7724ZI6PJFZQQBHZEXIHIQCE5ZVW6ODTIX3VLLHKIXHWLPLPQDX73V",
+    "usdcIssuerAddress":  "GDYGMQ42OMLNV6U7DI34EX5IYKZVYDEV5DPPLF3INYDVRVDTU4E6FBTU"
 }

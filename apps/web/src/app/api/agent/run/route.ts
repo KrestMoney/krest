@@ -17,8 +17,13 @@ type Scenario =
 
 export async function POST(req: NextRequest) {
   try {
-    const body = (await req.json()) as { scenario?: Scenario };
+    const body = (await req.json()) as {
+      scenario?: Scenario;
+      currency?: "USDC" | "XLM";
+    };
     const scenario = body.scenario;
+    const currency = body.currency === "XLM" ? "XLM" : "USDC";
+
     if (!scenario) {
       return NextResponse.json(
         { error: "Missing scenario field." },
@@ -28,16 +33,18 @@ export async function POST(req: NextRequest) {
 
     const { config, client } = getServerKrestContext();
     const agentSecret = getDemoAgentSecretKey();
+    const tokenId = currency === "USDC" ? config.usdcSacId : config.nativeXlmSacId;
 
     if (scenario === "allowed_x402") {
       const origin = new URL(req.url).origin;
-      const targetUrl = `${origin}/api/paid/market-brief`;
+      const targetUrl = `${origin}/api/paid/market-brief?currency=${currency}`;
       const result = await agentFetch(targetUrl, {
         client,
         agentSecret,
       });
       return NextResponse.json({
         scenario,
+        currency,
         allowed: result.finalStatus === 200,
         blockedOnChain: false,
         result,
@@ -48,10 +55,10 @@ export async function POST(req: NextRequest) {
       if (scenario === "attack_overspend") {
         await client.executeAgentPayment({
           agentSecret,
-          tokenId: config.nativeXlmSacId,
+          tokenId,
           merchant: config.demoMerchantAddress,
-          amountStroops: 25_000_000n, // 2.5 XLM > 1.0 XLM max_per_tx
-          oracleSymbol: "XLM",
+          amountStroops: 25_000_000n, // 2.50 > 1.00 max_per_tx
+          oracleSymbol: currency,
           assetDecimals: 7,
           paymentRef: "atk_cap",
         });
@@ -59,20 +66,21 @@ export async function POST(req: NextRequest) {
         const rogueMerchant = Keypair.random().publicKey();
         await client.executeAgentPayment({
           agentSecret,
-          tokenId: config.nativeXlmSacId,
+          tokenId,
           merchant: rogueMerchant,
-          amountStroops: 2_000_000n,
-          oracleSymbol: "XLM",
+          amountStroops: 2_500_000n,
+          oracleSymbol: currency,
           assetDecimals: 7,
           paymentRef: "atk_mrc",
         });
       } else if (scenario === "attack_oracle_fail") {
+        // EURC only has 1 feed on Testnet -> fails 2-provider min_sources quorum on-chain!
         await client.executeAgentPayment({
           agentSecret,
-          tokenId: config.nativeXlmSacId,
+          tokenId,
           merchant: config.demoMerchantAddress,
-          amountStroops: 2_000_000n,
-          oracleSymbol: "BADFX",
+          amountStroops: 2_500_000n,
+          oracleSymbol: "EURC",
           assetDecimals: 7,
           paymentRef: "atk_orc",
         });
@@ -86,6 +94,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         {
           scenario,
+          currency,
           allowed: true,
           blockedOnChain: false,
           warning: "Transaction unexpectedly succeeded.",
@@ -99,6 +108,7 @@ export async function POST(req: NextRequest) {
           : parseSorobanContractError(contractErr, "vault");
       return NextResponse.json({
         scenario,
+        currency,
         allowed: false,
         blockedOnChain: true,
         parsed,

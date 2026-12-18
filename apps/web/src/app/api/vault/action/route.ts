@@ -9,7 +9,7 @@ type VaultActionBody =
   | { action: "unfreeze_agent"; agentAddress?: string }
   | { action: "pause_vault" }
   | { action: "unpause_vault" }
-  | { action: "harvest_yield"; amountStroops?: string }
+  | { action: "harvest_yield"; amountStroops?: string; currency?: "USDC" | "XLM" }
   | {
       action: "update_policy";
       agentAddress?: string;
@@ -53,10 +53,12 @@ export async function POST(req: NextRequest) {
     }
 
     if (body.action === "harvest_yield") {
-      const amount = BigInt(body.amountStroops ?? "10000000"); // default +1.0 XLM
+      const amount = BigInt(body.amountStroops ?? "10000000"); // default +1.0 token
+      const tokenId =
+        body.currency === "XLM" ? config.nativeXlmSacId : config.usdcSacId;
       const res = await client.harvestYield({
         ownerSecret,
-        tokenId: config.nativeXlmSacId,
+        tokenId,
         amountStroops: amount,
       });
       return NextResponse.json({
