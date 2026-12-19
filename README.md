@@ -1,78 +1,80 @@
-# Krest — A Budget for Your AI Agent, Not Your Keys
+# Krest
 
-**Lock the principal. Spend the yield. Guard every agent payment on-chain.**
+**Give your AI agent a budget, not your keys.**
 
-Krest is a self-service treasury for AI agents on Stellar. Connect a wallet, open **your own** on-chain treasury, lock your principal, fund a yield budget, and issue a scoped key to **your own** agent. The agent can pay any **x402 / MPP** API, but only from that budget, only at merchants you approve, only within your per-payment and rolling 24h limits, and only while **two independent price oracles (Reflector + RedStone) agree**. One click freezes it.
+Krest is a smart vault for AI agents on Stellar: your main money stays locked, your AI agent can only spend the yield under strict rules, and every payment is double-checked by two live price oracles on-chain before a cent leaves.
 
-- **Live app (My Treasury):** [https://krest-k891.vercel.app](https://krest-k891.vercel.app/)
-- **1-click demo (no wallet needed):** [https://krest-k891.vercel.app/demo](https://krest-k891.vercel.app/demo)
-- **Published npm package (SDK + CLI + MCP):** [`krest-agent-pay`](https://www.npmjs.com/package/krest-agent-pay)
-- **Live paid x402 API (returns HTTP `402`):** [`/api/paid/market-brief?currency=USDC`](https://krest-k891.vercel.app/api/paid/market-brief?currency=USDC)
-
----
-
-## What is real and verified
-
-| Capability | Status |
-| :--- | :--- |
-| Multi-user treasuries: every wallet gets an isolated on-chain treasury, agents, and kill switch | Live on Testnet, covered by contract tests and a live E2E isolation check |
-| **Live Stellar yield deployment (DeFindex + Blend v2):** XLM locked principal automatically deploys into DeFindex's Blend v2 Autocompound Strategy and accrues live APY harvestable into `spendable_yield` | Live on Testnet |
-| Wallet connect with **Varial / Freighter** (plus a browser-only Local Testnet Wallet) | In the app |
-| x402 and MPP HTTP `402` payments in `USDC` or `XLM` (`krest-agent-pay` SDK + `krest-pay` CLI + `krest-mcp` MCP server) | Live on Testnet |
-| 2-provider on-chain oracle consensus (`min_sources = 2`, Reflector + RedStone via `RedStoneSep40Adapter`) | Live on Testnet |
-| **Protocol 30 post-quantum guard**: ML-DSA-44 (FIPS 204) signatures verified natively by the Soroban host protect locked principal | Live on Testnet |
-
-Not included (to be precise): MetaMask connect, ZK proofs, smart-account `__check_auth` delegation, CCTP / LayerZero / Axelar, new-dollar assets (USDT0 / USDe / MGUSD / YLDS). `AgentVault` is token-agnostic (any SAC), so those assets plug in without contract changes, but only `USDC` and `XLM` are wired and tested.
-
-### Stellar 2026 tracks this connects
-
-1. **Agents got wallets (x402 and MPP):** HTTP `402` challenge and on-chain proof verification, SDK, CLI, MCP server, payments explorer.
-2. **Better data (Reflector + RedStone):** `OracleGuard` plus our `RedStoneSep40Adapter` give true two-provider consensus before any settlement.
-3. **More to plug into (DeFindex + Blend v2):** Locked XLM principal automatically deploys into DeFindex's Blend v2 Autocompound Strategy (`CDVLOS…3HPM` → Blend v2 Pool `CCEBVD…4HGF`), earning live Stellar yield harvestable into `spendable_yield`.
-4. **Protocol 30 "Bell":** native ML-DSA-44 verification guards principal withdrawals; `soroban-sdk 30.0.0` and Protocol 30 `#[contractevent]` receipts.
-5. **Wider reach:** real wallet connection through Varial (formerly Freighter).
+- **Live App (My Treasury):** [https://krest-k891.vercel.app](https://krest-k891.vercel.app/)
+- **1-Click Judge Demo (no wallet needed):** [https://krest-k891.vercel.app/demo](https://krest-k891.vercel.app/demo)
+- **npm Package (SDK, CLI & MCP Server):** [`krest-agent-pay`](https://www.npmjs.com/package/krest-agent-pay)
+- **Live Paid x402 API (returns HTTP `402`):** [`/api/paid/market-brief?currency=USDC`](https://krest-k891.vercel.app/api/paid/market-brief?currency=USDC)
+- **For AI Agents & MCP Setup:** [`AGENTS.md`](./AGENTS.md)
 
 ---
 
-## Live Stellar Testnet verification
+## Why Krest Exists
 
-Click any ID to verify on **Stellar Expert (Testnet)**.
+AI agents can now pay for APIs, data, and compute on their own over **x402** and **MPP**. The catch is simple: handing an AI agent your wallet's private key is dangerous. One bad prompt, runaway loop, or spoofed price feed can empty your entire account in seconds.
 
-| Component | Contract ID / Tx |
+Krest gives any user a safe, self-service way to fund their own AI agents without ever risking their main balance:
+
+1. **Your main money stays locked — and earns live yield.** Connect your Stellar wallet, open your own isolated on-chain treasury, and deposit `XLM` or `USDC` as locked principal. Locked `XLM` principal is automatically deployed into **DeFindex's Blend v2 lending strategy**, earning real on-chain yield that you can harvest straight into your agent's spendable budget. No agent key can ever touch your principal.
+2. **Hard spending limits enforced on-chain.** Generate a scoped key for your AI agent right in your browser (the secret never touches a server) and set its rules: max per payment, rolling 24-hour cap, USD cap, allowed tokens, and approved merchants. One click freezes or revokes the agent at any time.
+3. **Double-checked by two independent price oracles.** Every agent payment checks **Reflector** and **RedStone** on-chain via `OracleGuard` (`min_sources = 2`). Because RedStone Multi-Feed doesn't speak SEP-40 natively, Krest includes `RedStoneSep40Adapter` so both providers are medianized on-chain. If a feed is missing, stale, or disagrees beyond the allowed spread, the payment is blocked automatically.
+4. **Optional post-quantum lock on your principal (Protocol 30).** Turn on Krest's **ML-DSA-44** guard to bind a post-quantum key to your treasury. Once enabled, locked principal can only be withdrawn (and the guard can only be turned off) with both your wallet signature and an ML-DSA-44 signature verified natively by Stellar Protocol 30.
+5. **Plug straight into any AI agent.** Connect Claude Desktop, Cursor, Windsurf, or Antigravity directly with `krest-mcp` (MCP server), or drop `krest-agent-pay` into any Node.js agent or terminal.
+
+---
+
+## Stellar 2026 Tracks Connected
+
+1. **Agents got wallets (`x402` & `MPP`):** Live HTTP `402` endpoint with on-chain proof verification, `krest-agent-pay` SDK, `krest-pay` CLI, `krest-mcp` MCP server, and a live payments explorer.
+2. **Better data (`Reflector` + `RedStone`):** On-chain 2-provider median consensus (`OracleGuard` + `RedStoneSep40Adapter`).
+3. **More to plug into (`DeFindex` + `Blend v2`):** Locked `XLM` principal automatically deploys into DeFindex's live Blend v2 strategy (`CDVLOS…3HPM` → Blend v2 Pool `CCEBVD…4HGF`), accrues live interest, harvests into `spendable_yield`, and unwinds automatically on withdrawal.
+4. **Protocol 30 ("Bell"):** Native on-chain **ML-DSA-44** post-quantum signature verification protecting locked principal, built with `soroban-sdk 30.0.0` and Protocol 30 `#[contractevent]` receipts.
+5. **Wider reach:** Real wallet connection with **Varial** (formerly Freighter), plus a browser-only Local Testnet Wallet with 1-click Friendbot funding.
+
+*(Honest scope: Krest currently runs on Stellar Testnet with `XLM` and `USDC`. `AgentVault` supports any Stellar Asset Contract and any DeFindex strategy via `set_yield_strategy`, though MetaMask, ZK proofs, smart-account `__check_auth` delegation, cross-chain bridges, and 2026 new-dollar assets like USDT0/USDe/MGUSD/YLDS are not wired in yet.)*
+
+---
+
+## Live Stellar Testnet Verification
+
+Click any contract ID or transaction hash below to inspect it directly on **Stellar Expert (Testnet)**.
+
+| What to Verify | Live Testnet Link |
 | :--- | :--- |
 | **`AgentVault` v3** (multi-user, DeFindex/Blend v2 auto-yield, ML-DSA guard) | [`CDINU4RFIJG3IEBXQFKHYYG5C53RKOFMG5HGO2PQFKMCEYRZJEMJ2U2U`](https://stellar.expert/explorer/testnet/contract/CDINU4RFIJG3IEBXQFKHYYG5C53RKOFMG5HGO2PQFKMCEYRZJEMJ2U2U) |
-| **DeFindex XLM Blend v2 Autocompound Strategy** | [`CDVLOSPJPQOTB6ZCWO5VSGTOLGMKTXSFWYTUP572GTPNOWX4F76X3HPM`](https://stellar.expert/explorer/testnet/contract/CDVLOSPJPQOTB6ZCWO5VSGTOLGMKTXSFWYTUP572GTPNOWX4F76X3HPM) |
-| **Blend v2 Lending Pool (TestnetV2)** | [`CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF`](https://stellar.expert/explorer/testnet/contract/CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF) |
-| **`OracleGuard`** (`min_sources = 2`) | [`CBOIJ4HV2UB7GJ2CCPEONLDRN4JXSDTWETGW6M3VDXXZADRAHOSSCRW6`](https://stellar.expert/explorer/testnet/contract/CBOIJ4HV2UB7GJ2CCPEONLDRN4JXSDTWETGW6M3VDXXZADRAHOSSCRW6) |
-| **`RedStoneSep40Adapter`** | [`CAH6IPWWNR3X5VO6ZAFRUS4WCYW2CA4UOQW7D73D6PFVAZUUY5KHGKSA`](https://stellar.expert/explorer/testnet/contract/CAH6IPWWNR3X5VO6ZAFRUS4WCYW2CA4UOQW7D73D6PFVAZUUY5KHGKSA) |
-| Reflector Crypto / FX / DEX feeds | [`CCYOZJ…RN63`](https://stellar.expert/explorer/testnet/contract/CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63) · [`CCSSOH…NV4W`](https://stellar.expert/explorer/testnet/contract/CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJBGAAU4VMU5NV4W) · [`CAVLP5…6HLP`](https://stellar.expert/explorer/testnet/contract/CAVLP5DH2GJPZMVO7IJY4CVOD5MWEFTJFVPD2YY2FQXOQHRGHK4D6HLP) |
-| RedStone Multi-Feed | [`CBIHT4…5BK3`](https://stellar.expert/explorer/testnet/contract/CBIHT4HVRIT5OMVLSXZ44J2ZAXYBDDGOSCN3LTN2DOC6SWHDS5IP6BK3) |
-| Testnet USDC SAC / Native XLM SAC | [`CD7724…X73V`](https://stellar.expert/explorer/testnet/contract/CD7724ZI6PJFZQQBHZEXIHIQCE5ZVW6ODTIX3VLLHKIXHWLPLPQDX73V) · [`CDLZFC…GCYSC`](https://stellar.expert/explorer/testnet/contract/CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC) |
-| Brand-new wallet deposits 20 XLM principal (auto-deployed into **DeFindex → Blend v2**) | [`7861f6bc…2dd02f`](https://stellar.expert/explorer/testnet/tx/7861f6bc9b566348df1a9bcd33a69417ab05eefd438907e12ed574206e2dd02f) |
-| Live **DeFindex / Blend v2 yield harvest** (`+2,846` stroops moved from Blend v2 into `spendable_yield`) | [`1571ed99…4894db`](https://stellar.expert/explorer/testnet/tx/1571ed9924ab8015d427d820a8304a800ea1fa056317986a5d279004234894db) |
-| Binds an ML-DSA-44 public key (Protocol 30 guard) | [`f1553e91…41038f`](https://stellar.expert/explorer/testnet/tx/f1553e91aecb059b36982ce0b020d50f2192744cf4dfe54d5e6692a56b41038f) |
-| Principal unwound from **DeFindex → Blend v2** via **post-quantum ML-DSA-44 signature verified on-chain** | [`f7627be8…352271`](https://stellar.expert/explorer/testnet/tx/f7627be894ecb9e98c2b5fde836f2db3e3db7f41c24b93226f9f5d1fdd352271) |
-| Guard disabled (also needs a PQ signature) | [`d3a27c4e…98ffcc`](https://stellar.expert/explorer/testnet/tx/d3a27c4e7ead7c55d883fa494508f4d54a3f572599e32d50c67daa344198ffcc) |
-| Live USDC x402 checkout through vault v3, guarded by 2-provider consensus (receipt #2) | [`d2a64846…6fe6e4`](https://stellar.expert/explorer/testnet/tx/d2a64846357f6f0421e5100d672c68cbd39791f093a285a0d25f53621c6fe6e4) |
+| **DeFindex XLM Blend v2 Strategy** | [`CDVLOSPJPQOTB6ZCWO5VSGTOLGMKTXSFWYTUP572GTPNOWX4F76X3HPM`](https://stellar.expert/explorer/testnet/contract/CDVLOSPJPQOTB6ZCWO5VSGTOLGMKTXSFWYTUP572GTPNOWX4F76X3HPM) |
+| **Blend v2 Lending Pool (`TestnetV2`)** | [`CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF`](https://stellar.expert/explorer/testnet/contract/CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF) |
+| **`OracleGuard`** (2-provider SEP-40 medianizer, `min_sources = 2`) | [`CBOIJ4HV2UB7GJ2CCPEONLDRN4JXSDTWETGW6M3VDXXZADRAHOSSCRW6`](https://stellar.expert/explorer/testnet/contract/CBOIJ4HV2UB7GJ2CCPEONLDRN4JXSDTWETGW6M3VDXXZADRAHOSSCRW6) |
+| **`RedStoneSep40Adapter`** (bridges RedStone Multi-Feed to SEP-40) | [`CAH6IPWWNR3X5VO6ZAFRUS4WCYW2CA4UOQW7D73D6PFVAZUUY5KHGKSA`](https://stellar.expert/explorer/testnet/contract/CAH6IPWWNR3X5VO6ZAFRUS4WCYW2CA4UOQW7D73D6PFVAZUUY5KHGKSA) |
+| **Reflector Crypto / FX / DEX Feeds** | [`CCYOZJ…RN63`](https://stellar.expert/explorer/testnet/contract/CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63) · [`CCSSOH…NV4W`](https://stellar.expert/explorer/testnet/contract/CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJBGAAU4VMU5NV4W) · [`CAVLP5…6HLP`](https://stellar.expert/explorer/testnet/contract/CAVLP5DH2GJPZMVO7IJY4CVOD5MWEFTJFVPD2YY2FQXOQHRGHK4D6HLP) |
+| **RedStone Multi-Feed Oracle** | [`CBIHT4…5BK3`](https://stellar.expert/explorer/testnet/contract/CBIHT4HVRIT5OMVLSXZ44J2ZAXYBDDGOSCN3LTN2DOC6SWHDS5IP6BK3) |
+| **Testnet USDC SAC / Native XLM SAC** | [`CD7724…X73V`](https://stellar.expert/explorer/testnet/contract/CD7724ZI6PJFZQQBHZEXIHIQCE5ZVW6ODTIX3VLLHKIXHWLPLPQDX73V) · [`CDLZFC…GCYSC`](https://stellar.expert/explorer/testnet/contract/CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC) |
+| **Fresh wallet deposits 20 XLM principal (auto-deployed to DeFindex → Blend v2)** | [`7861f6bc…2dd02f`](https://stellar.expert/explorer/testnet/tx/7861f6bc9b566348df1a9bcd33a69417ab05eefd438907e12ed574206e2dd02f) |
+| **Live DeFindex / Blend v2 yield harvest (`+2,846` stroops moved into `spendable_yield`)** | [`1571ed99…4894db`](https://stellar.expert/explorer/testnet/tx/1571ed9924ab8015d427d820a8304a800ea1fa056317986a5d279004234894db) |
+| **ML-DSA-44 post-quantum key bound on-chain** | [`f1553e91…41038f`](https://stellar.expert/explorer/testnet/tx/f1553e91aecb059b36982ce0b020d50f2192744cf4dfe54d5e6692a56b41038f) |
+| **Principal unwound from DeFindex → Blend v2 with native ML-DSA-44 verification** | [`f7627be8…352271`](https://stellar.expert/explorer/testnet/tx/f7627be894ecb9e98c2b5fde836f2db3e3db7f41c24b93226f9f5d1fdd352271) |
+| **Post-quantum guard disabled (also ML-DSA signed)** | [`d3a27c4e…98ffcc`](https://stellar.expert/explorer/testnet/tx/d3a27c4e7ead7c55d883fa494508f4d54a3f572599e32d50c67daa344198ffcc) |
+| **Live USDC x402 checkout guarded by 2-provider consensus (receipt #2)** | [`d2a64846…6fe6e4`](https://stellar.expert/explorer/testnet/tx/d2a64846357f6f0421e5100d672c68cbd39791f093a285a0d25f53621c6fe6e4) |
 
-Re-run the post-quantum proof yourself with a throwaway wallet (needs only network access):
+Want to verify the live DeFindex auto-yield and Protocol 30 ML-DSA-44 flow yourself with a brand-new throwaway wallet (no secret keys required)?
 
 ```bash
 npm run live-check -w krest-agent-pay
 ```
 
-It funds a new wallet with Friendbot, deposits into that wallet's own treasury, proves a classical-key withdrawal is refused, a forged ML-DSA signature is rejected by the host, and a valid one releases principal.
-
 ---
 
-## How to run
+## How to Run
 
 ### Prerequisites
 - **Node.js 22+** and **npm**
-- *(Only to rebuild contracts)* Rust with the `wasm32v1-none` target and `stellar-cli 30.0.1`
+- *(Only needed if rebuilding Soroban contracts)* Rust (`wasm32v1-none` target) and `stellar-cli 30.0.1`
 
-### 1. Clone and configure
-All public Testnet contract IDs are pre-filled in `.env.example` (no secrets):
+### 1. Clone and Copy Environment Config
+All public Testnet contract IDs are pre-filled in `.env.example` (zero secrets included):
 
 ```bash
 git clone https://github.com/KrestMoney/krest.git
@@ -81,72 +83,73 @@ cp .env.example .env
 ```
 *(Windows PowerShell: `Copy-Item .env.example .env`)*
 
-### 2. Install and start (one command)
+### 2. Install and Start (One Command)
 ```bash
 npm install
 npm run dev
 ```
-Open **http://localhost:3000**. This builds `krest-agent-pay` first, then starts the app.
+Open **http://localhost:3000**. This automatically builds `krest-agent-pay` first and starts the app.
 
-- **`/` My Treasury:** connect Varial / Freighter (or use the Local Testnet Wallet), get free Testnet XLM, deposit, create an agent, copy the integration snippet.
-- **`/demo` 1-Click Demo:** a pre-funded public treasury with an agent test bench (compliant checkout, plus live on-chain blocks for overspend `#10`, rogue merchant `#9`, and oracle quorum failure `#13`). Its write buttons need the demo keys below; everything else is read-only and works with none.
+- **`/` (My Treasury):** Connect **Varial / Freighter** or launch the **Local Testnet Wallet**, get free Testnet XLM, deposit locked principal into DeFindex / Blend v2, create an AI agent key, and copy your MCP / SDK / CLI snippet.
+- **`/demo` (1-Click Demo):** Pre-funded sandbox where you can test a compliant `USDC`/`XLM` HTTP `402` checkout plus live on-chain blocks for Overspend (`#10`), Rogue Merchant (`#9`), and Oracle Quorum Failure (`#13`).
 
-### 3. What needs secret keys
-Nothing in the main app. Real users sign with **their own wallet**. Only the `/demo` write buttons, `npm run cli -- pay`, and `scripts/*.ps1` use server-side Testnet keys in your **gitignored** `.env`:
+### 3. Secret Keys (Optional)
+You do **not** need any secret keys to use the main app — real users sign directly with their own wallet, and read-only views + HTTP `402` challenges work out of the box. The two blank variables in `.env.example` are only needed locally if you want to trigger write buttons on `/demo` or run the CLI against the demo treasury:
+- `KREST_SPONSOR_SECRET_KEY` — owner key for the public demo treasury
+- `KREST_DEMO_AGENT_SECRET_KEY` — demo agent key
 
-- `KREST_SPONSOR_SECRET_KEY`: owner of the public demo treasury
-- `KREST_DEMO_AGENT_SECRET_KEY`: the demo agent
+---
 
-### 4. Give your own agent a budget
-1. In the app, connect a wallet, deposit, and click **Generate** under *Create an agent* (the secret is created in your browser and shown once).
-2. In your agent's `.env`: `KREST_AGENT_SECRET_KEY=S...`
-3. Pay any x402 / MPP endpoint:
+## Connect Your Own AI Agent
 
-```bash
-npm run cli -- pay "https://krest-k891.vercel.app/api/paid/market-brief?currency=USDC"
-npm run cli -- status <your wallet G... address>
-```
+### Option 1: Directly via MCP (`krest-mcp`)
+Any MCP client (**Claude Desktop**, **Cursor**, **Windsurf**, **Antigravity**) can connect straight to Krest via `npx -y -p krest-agent-pay krest-mcp`. See [`AGENTS.md`](./AGENTS.md) for the ready-to-paste `mcp.json` configuration and full list of exposed tools (`krest_treasury_status`, `krest_oracle_prices`, `krest_x402_pay`, `krest_recent_receipts`).
 
-Or in code:
-
+### Option 2: TypeScript SDK (`krest-agent-pay`)
 ```ts
 import { KrestVaultClient, loadKrestConfig, agentFetch } from "krest-agent-pay";
 
 const client = new KrestVaultClient(loadKrestConfig(process.env));
-const res = await agentFetch(url, {
-  client,
-  agentSecret: process.env.KREST_AGENT_SECRET_KEY!,
-});
+const res = await agentFetch(
+  "https://krest-k891.vercel.app/api/paid/market-brief?currency=USDC",
+  {
+    client,
+    agentSecret: process.env.KREST_AGENT_SECRET_KEY!,
+  }
+);
 ```
 
-The merchant must be on your agent's allowlist. The demo paid API's merchant is pre-filled in the create-agent form.
-
-### Connect via MCP (`krest-mcp`)
-Any MCP-compatible AI agent (Claude Desktop, Cursor, Windsurf, Antigravity) can connect directly to Krest using `npx -y -p krest-agent-pay krest-mcp`. See [`AGENTS.md`](./AGENTS.md) for the ready-to-paste `mcp.json` config and tool reference (`krest_treasury_status`, `krest_oracle_prices`, `krest_x402_pay`, `krest_recent_receipts`).
-
-### 5. Tests
+### Option 3: Command Line (`krest-pay`)
 ```bash
-npm test                                      # SDK / x402 tests (Vitest)
-cargo test -p krest-integration-tests --offline   # 21 Soroban tests
-npm run build                                 # production build
-powershell -File scripts/e2e-verify.ps1       # live Testnet end-to-end
+npx -y -p krest-agent-pay krest-pay status <your-wallet-address>
+KREST_AGENT_SECRET_KEY="S..." npx -y -p krest-agent-pay krest-pay pay "https://krest-k891.vercel.app/api/paid/market-brief?currency=USDC"
 ```
 
 ---
 
-## Architecture
+## Running Tests
 
-1. **`contracts/agent-vault` (v3, multi-user + DeFindex/Blend v2 auto-yield)**: per-owner treasuries keyed by `(owner, token)` with ERC-4626-style share accounting. Locked `XLM` principal automatically deploys into DeFindex's live Blend v2 Autocompound Strategy (`set_yield_strategy` / `harvest_strategy_yield`) and unwinds automatically on owner withdrawal. Agent keys belong to exactly one owner and cannot be hijacked. Per-agent caps, rolling 24h limit, merchant and token allowlists, oracle USD cap, per-owner pause, and per-agent freeze. Persistent entries extend their own TTL. Admin can only repoint the shared `OracleGuard` or bind a strategy before funds are deployed; it has no access to any user's treasury.
-2. **ML-DSA-44 guard (Protocol 30)**: `enable_pq_guard` binds a 1312-byte public key. Principal then leaves only via `withdraw_principal_pq`, which needs the wallet signature **and** an ML-DSA signature over a canonical message (vault, owner, token, destination, amount, nonce), checked by the host's native verifier. Replays fail on the nonce; disabling also needs a PQ signature. Yield stays a hot balance.
-3. **`contracts/oracle-guard`**: SEP-40 medianizer. Normalizes decimals, drops stale feeds, requires `min_sources`, aborts if spread exceeds `max_deviation_bps`.
-4. **`contracts/redstone-sep40-adapter`**: wraps RedStone Multi-Feed into SEP-40 so it can sit beside Reflector.
-5. **`packages/agent-pay` (`krest-agent-pay` on npm)**: isomorphic TypeScript SDK (`KrestVaultClient`, `TxSigner`, `agentFetch`), x402 / MPP helpers, Protocol 30 ML-DSA-44 helpers (`@noble/post-quantum`), `krest-pay` CLI, and zero-dependency stdio MCP server (`krest-mcp`).
-6. **`apps/web`**: Next.js 15 app (`/` wallet app, `/demo` sandbox, paid x402 API, state and config routes).
-
-Design rules: no hardcoded contract IDs or fallback data (all from env), solid flat colours only, responsive across mobile, tablet and desktop.
+```bash
+npm test                                        # 8 Vitest SDK & MCP tests
+cargo test -p krest-integration-tests --offline # 21 Soroban contract tests
+npm run build                                   # Full production build
+powershell -File scripts/e2e-verify.ps1         # Live Stellar Testnet E2E suite
+```
 
 ---
 
-## Mainnet migration
-1. `stellar contract build`, then deploy `oracle_guard`, `redstone_sep40_adapter`, and `agent_vault` to Mainnet and initialize with Mainnet Reflector and RedStone IDs.
-2. Update `.env` (`NEXT_PUBLIC_STELLAR_NETWORK=mainnet`, RPC and Horizon URLs, contract IDs, Circle USDC SAC).
+## Project Layout
+
+- **`contracts/agent-vault`** — Multi-user vault v3: isolated per-owner treasuries, automatic DeFindex / Blend v2 principal deployment and yield harvesting, agent spending firewall, Protocol 30 `#[contractevent]` receipts, and native ML-DSA-44 principal protection.
+- **`contracts/oracle-guard`** — Reusable SEP-40 multi-oracle medianizer and deviation circuit breaker.
+- **`contracts/redstone-sep40-adapter`** — Lightweight SEP-40 adapter wrapping RedStone Multi-Feed so it works alongside Reflector.
+- **`packages/agent-pay`** — Published as [`krest-agent-pay`](https://www.npmjs.com/package/krest-agent-pay): TypeScript SDK (`KrestVaultClient`, `TxSigner`, `agentFetch`, ML-DSA helpers), `krest-pay` CLI, and `krest-mcp` MCP server.
+- **`apps/web`** — Next.js 15 app (`/` My Treasury, `/demo` 1-click sandbox, and live paid HTTP `402` API).
+
+---
+
+## Mainnet Migration
+
+1. Build contracts with `stellar contract build` and deploy `oracle_guard`, `redstone_sep40_adapter`, and `agent_vault` to Mainnet.
+2. Initialize `OracleGuard` with Mainnet Reflector & RedStone contracts and bind Mainnet DeFindex strategies via `set_yield_strategy`.
+3. Switch `.env` to `NEXT_PUBLIC_STELLAR_NETWORK=mainnet` with Mainnet RPC/Horizon URLs, contract IDs, and Circle Mainnet USDC SAC.

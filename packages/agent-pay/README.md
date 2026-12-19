@@ -1,6 +1,8 @@
 # `krest-agent-pay`
 
-Autonomous AI agent treasury SDK, **x402 / MPP** CLI, **Protocol 30 ML-DSA-44** post-quantum helpers, and **MCP Server** (`krest-mcp`) for **Stellar**.
+**Give your AI agent a budget, not your keys.**
+
+`krest-agent-pay` is the official TypeScript SDK, **x402 / MPP** CLI (`krest-pay`), **Protocol 30 ML-DSA-44** helper library, and **MCP server** (`krest-mcp`) for **Krest** — a smart vault for AI agents on Stellar where your main money stays locked (earning live yield via DeFindex / Blend v2), your agent only spends the yield under strict on-chain limits, and every payment is double-checked by two live price oracles (Reflector + RedStone).
 
 - **Web App (My Treasury):** https://krest-k891.vercel.app/
 - **1-Click Demo:** https://krest-k891.vercel.app/demo
@@ -12,7 +14,7 @@ Autonomous AI agent treasury SDK, **x402 / MPP** CLI, **Protocol 30 ML-DSA-44** 
 npm install krest-agent-pay
 ```
 
-## Connect an AI Agent Directly via MCP (`krest-mcp`)
+## Connect Directly via MCP (`krest-mcp`)
 
 Add Krest to **Claude Desktop**, **Cursor**, **Windsurf**, or **Antigravity** `mcp.json`:
 
@@ -46,13 +48,13 @@ Add Krest to **Claude Desktop**, **Cursor**, **Windsurf**, or **Antigravity** `m
 }
 ```
 
-### Exposed MCP Tools
-- `krest_treasury_status` — Inspect locked principal, spendable yield (`USDC` & `XLM`), ML-DSA guard status, and agent spending policies.
-- `krest_oracle_prices` — Fetch live 2-provider Reflector + RedStone guarded consensus prices & spreads.
-- `krest_x402_pay` — Autonomously pay any HTTP `402` (`x402` / `MPP`) API from spendable yield under on-chain guardrails and unlock the response.
-- `krest_recent_receipts` — List on-chain `PaymentReceipt`s recorded in `AgentVault`.
+### MCP Tools Included
+- `krest_treasury_status` — Inspect locked principal, live DeFindex/Blend v2 deployed & accrued yield, spendable yield, ML-DSA guard status, and agent limits.
+- `krest_oracle_prices` — Read live 2-provider Reflector + RedStone guarded consensus prices & spreads.
+- `krest_x402_pay` — Autonomously pay any HTTP `402` (`x402` / `MPP`) API from spendable yield under on-chain limits and return the unlocked data.
+- `krest_recent_receipts` — List recent on-chain `PaymentReceipt`s recorded in `AgentVault`.
 
-## TypeScript SDK Usage
+## TypeScript SDK
 
 ```ts
 import { KrestVaultClient, loadKrestConfig, agentFetch } from "krest-agent-pay";
@@ -67,7 +69,7 @@ const res = await agentFetch(
 );
 ```
 
-## CLI Usage
+## CLI
 
 ```bash
 npx -y -p krest-agent-pay krest-pay status <your-wallet-address>
