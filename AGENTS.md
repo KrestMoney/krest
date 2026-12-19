@@ -1,6 +1,6 @@
 # AGENTS.md — Krest Developer & MCP Agent Guide
 
-Krest is a multi-user autonomous AI agent treasury, **x402 / MPP** payment firewall, **2-provider SEP-40 oracle guard (`Reflector + RedStone`)**, and **Protocol 30 ML-DSA-44 post-quantum principal vault** on Stellar.
+Krest is a multi-user autonomous AI agent treasury with **live DeFindex / Blend v2 auto-yield**, an **x402 / MPP** payment firewall, a **2-provider SEP-40 oracle guard (`Reflector + RedStone`)**, and a **Protocol 30 ML-DSA-44 post-quantum principal vault** on Stellar.
 
 - **Live App (My Treasury):** https://krest-k891.vercel.app/
 - **1-Click Judge Demo:** https://krest-k891.vercel.app/demo
@@ -62,7 +62,7 @@ Krest ships a zero-dependency stdio **Model Context Protocol (MCP)** server insi
 
 | Tool | Inputs | What It Does |
 | :--- | :--- | :--- |
-| `krest_treasury_status` | `{ ownerAddress?: string }` | Reads isolated `USDC` & `XLM` locked principal, spendable yield, pause state, Protocol 30 ML-DSA guard status, and all registered agent policies for an owner. |
+| `krest_treasury_status` | `{ ownerAddress?: string }` | Reads isolated `USDC` & `XLM` locked principal, live DeFindex/Blend v2 `deployedInStrategy` & `accruedYield`, spendable yield, pause state, Protocol 30 ML-DSA guard status, and all registered agent policies for an owner. |
 | `krest_oracle_prices` | `{ symbols?: string[] }` | Queries live 2-provider `OracleGuard` consensus (`Reflector + RedStone`) returning USD price, `sourcesUsed`, and `spreadBps`. |
 | `krest_x402_pay` | `{ url: string }` | Calls any HTTP `402` (`x402` / `MPP`) API with `agentFetch`, settles on-chain strictly from spendable yield under `AgentVault` limits + 2-provider oracle verification, and returns the unlocked response + Stellar Expert tx link. |
 | `krest_recent_receipts` | `{ ownerAddress?: string, limit?: number }` | Lists recent on-chain `PaymentReceipt`s stored in `AgentVault`. |
@@ -83,7 +83,7 @@ Krest ships a zero-dependency stdio **Model Context Protocol (MCP)** server insi
 - `packages/agent-pay/` — `krest-agent-pay` npm package: TypeScript SDK (`KrestVaultClient`, `TxSigner`, `agentFetch`, ML-DSA helpers), `krest-pay` CLI, `krest-mcp` stdio MCP server, and Vitest suite.
 - `apps/web/` — Next.js 15 Titanium Orange app: `/` (`My Treasury` wallet app with Varial / Freighter + Local Testnet Wallet), `/demo` (1-click judge sandbox), and live `/api/state`, `/api/config`, `/api/paid/market-brief?currency=USDC|XLM` (HTTP `402`), `/api/agent/run`, and `/api/vault/action` routes.
 - `design/` — Locked Titanium Orange Kinetic Fold brand assets (`tokens.json`, `tokens.css`, logos, icons).
-- `scripts/` — PowerShell Testnet deployment (`deploy-testnet.ps1`, `upgrade-testnet-v2.ps1`, `deploy-vault-v2.ps1`) and live E2E verification (`e2e-verify.ps1`).
+- `scripts/` — PowerShell Testnet deployment (`deploy-testnet.ps1`, `upgrade-testnet-v2.ps1`, `deploy-vault-v2.ps1`, `deploy-vault-v3.ps1`) and live E2E verification (`e2e-verify.ps1`).
 
 ## How to Run (One Command)
 
@@ -100,7 +100,7 @@ npm run dev
 - `npm run build` — Compile `krest-agent-pay` and `apps/web` production build.
 - `npm run cli -- status [ownerAddress]` / `npm run cli -- pay <url>` — Run the `krest-pay` x402 CLI.
 - `npm run mcp` — Start the `krest-mcp` stdio MCP server locally.
-- `npm run live-check -w krest-agent-pay` — Run the live Testnet multi-user + Protocol 30 ML-DSA-44 proof with a fresh throwaway wallet.
+- `npm run live-check -w krest-agent-pay` — Run the live Testnet multi-user + DeFindex/Blend v2 auto-yield + Protocol 30 ML-DSA-44 proof with a fresh throwaway wallet.
 - `cargo test -p krest-integration-tests --offline` — Run all 21 Soroban contract tests.
 
 ## Engineering Constraints

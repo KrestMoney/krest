@@ -136,11 +136,11 @@ powershell -File scripts/e2e-verify.ps1       # live Testnet end-to-end
 
 ## Architecture
 
-1. **`contracts/agent-vault` (v2, multi-user)**: per-owner treasuries keyed by `(owner, token)`. Locked principal and spendable yield are separate. Agent keys belong to exactly one owner and cannot be hijacked. Per-agent caps, rolling 24h limit, merchant and token allowlists, oracle USD cap, per-owner pause and per-agent freeze. Persistent entries extend their own TTL. Admin can only repoint the shared `OracleGuard`; it has no access to any treasury.
+1. **`contracts/agent-vault` (v3, multi-user + DeFindex/Blend v2 auto-yield)**: per-owner treasuries keyed by `(owner, token)` with ERC-4626-style share accounting. Locked `XLM` principal automatically deploys into DeFindex's live Blend v2 Autocompound Strategy (`set_yield_strategy` / `harvest_strategy_yield`) and unwinds automatically on owner withdrawal. Agent keys belong to exactly one owner and cannot be hijacked. Per-agent caps, rolling 24h limit, merchant and token allowlists, oracle USD cap, per-owner pause, and per-agent freeze. Persistent entries extend their own TTL. Admin can only repoint the shared `OracleGuard` or bind a strategy before funds are deployed; it has no access to any user's treasury.
 2. **ML-DSA-44 guard (Protocol 30)**: `enable_pq_guard` binds a 1312-byte public key. Principal then leaves only via `withdraw_principal_pq`, which needs the wallet signature **and** an ML-DSA signature over a canonical message (vault, owner, token, destination, amount, nonce), checked by the host's native verifier. Replays fail on the nonce; disabling also needs a PQ signature. Yield stays a hot balance.
 3. **`contracts/oracle-guard`**: SEP-40 medianizer. Normalizes decimals, drops stale feeds, requires `min_sources`, aborts if spread exceeds `max_deviation_bps`.
 4. **`contracts/redstone-sep40-adapter`**: wraps RedStone Multi-Feed into SEP-40 so it can sit beside Reflector.
-5. **`packages/agent-pay`**: isomorphic TypeScript SDK. A `TxSigner` abstraction lets the same methods sign with a browser wallet or a keypair. Includes x402 / MPP helpers, ML-DSA helpers (`@noble/post-quantum`), and the `krest-pay` CLI.
+5. **`packages/agent-pay` (`krest-agent-pay` on npm)**: isomorphic TypeScript SDK (`KrestVaultClient`, `TxSigner`, `agentFetch`), x402 / MPP helpers, Protocol 30 ML-DSA-44 helpers (`@noble/post-quantum`), `krest-pay` CLI, and zero-dependency stdio MCP server (`krest-mcp`).
 6. **`apps/web`**: Next.js 15 app (`/` wallet app, `/demo` sandbox, paid x402 API, state and config routes).
 
 Design rules: no hardcoded contract IDs or fallback data (all from env), solid flat colours only, responsive across mobile, tablet and desktop.
