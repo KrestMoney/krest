@@ -11,8 +11,5 @@
     "build": "npm run build -w @krest/agent-pay && npm run build -w apps/web",
     "test": "npm test -w @krest/agent-pay",
     "cli": "npm run cli -w @krest/agent-pay --"
-  },
-  "devDependencies": {
-    "@esbuild/win32-x64": "^0.28.2"
   }
 }
