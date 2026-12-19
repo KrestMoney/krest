@@ -21,7 +21,7 @@ interface McpToolDefinition {
 
 const SERVER_INFO = {
   name: "krest-mcp",
-  version: "0.2.0",
+  version: "0.4.0",
 };
 
 const TOOLS: McpToolDefinition[] = [

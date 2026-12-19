@@ -15,7 +15,7 @@ describe("krest-mcp stdio JSON-RPC handler", () => {
       result: {
         protocolVersion: "2024-11-05",
         capabilities: { tools: {} },
-        serverInfo: { name: "krest-mcp", version: "0.2.0" },
+        serverInfo: { name: "krest-mcp", version: "0.4.0" },
       },
     });
   });

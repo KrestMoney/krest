@@ -1,6 +1,6 @@
 {
   "name": "krest-agent-pay",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Autonomous AI agent treasury SDK, x402/MPP CLI, Protocol 30 ML-DSA guard, and MCP server for Stellar",
   "license": "MIT",
   "homepage": "https://krest-k891.vercel.app/",
