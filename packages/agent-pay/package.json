@@ -6,7 +6,7 @@
   "homepage": "https://krest-k891.vercel.app/",
   "repository": {
     "type": "git",
-    "url": "https://github.com/KrestMoney/krest.git",
+    "url": "git+https://github.com/KrestMoney/krest.git",
     "directory": "packages/agent-pay"
   },
   "keywords": [
@@ -36,8 +36,8 @@
     "README.md"
   ],
   "bin": {
-    "krest-pay": "./dist/cli.js",
-    "krest-mcp": "./dist/mcp.js"
+    "krest-pay": "dist/cli.js",
+    "krest-mcp": "dist/mcp.js"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

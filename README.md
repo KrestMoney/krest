@@ -6,6 +6,7 @@ Krest is a self-service treasury for AI agents on Stellar. Connect a wallet, ope
 
 - **Live app (My Treasury):** [https://krest-k891.vercel.app](https://krest-k891.vercel.app/)
 - **1-click demo (no wallet needed):** [https://krest-k891.vercel.app/demo](https://krest-k891.vercel.app/demo)
+- **Published npm package (SDK + CLI + MCP):** [`krest-agent-pay`](https://www.npmjs.com/package/krest-agent-pay)
 - **Live paid x402 API (returns HTTP `402`):** [`/api/paid/market-brief?currency=USDC`](https://krest-k891.vercel.app/api/paid/market-brief?currency=USDC)
 
 ---

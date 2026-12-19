@@ -4,7 +4,7 @@ Krest is a multi-user autonomous AI agent treasury, **x402 / MPP** payment firew
 
 - **Live App (My Treasury):** https://krest-k891.vercel.app/
 - **1-Click Judge Demo:** https://krest-k891.vercel.app/demo
-- **npm Package:** `krest-agent-pay` (SDK + `krest-pay` CLI + `krest-mcp` MCP server)
+- **npm Package:** [`krest-agent-pay`](https://www.npmjs.com/package/krest-agent-pay) (SDK + `krest-pay` CLI + `krest-mcp` MCP server)
 
 ---
 
