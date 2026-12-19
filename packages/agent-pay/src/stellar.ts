@@ -75,6 +75,8 @@ export function keypairSigner(secret: string): TxSigner {
 export interface VaultBalancesView {
   principal_locked: string;
   spendable_yield: string;
+  accrued_yield: string;
+  deployed_in_strategy: string;
   total_balance: string;
 }
 
@@ -342,8 +344,20 @@ export class KrestVaultClient {
     return {
       principal_locked: toStrInt(raw.principal_locked),
       spendable_yield: toStrInt(raw.spendable_yield),
+      accrued_yield: toStrInt(raw.accrued_yield),
+      deployed_in_strategy: toStrInt(raw.deployed_in_strategy),
       total_balance: toStrInt(raw.total_balance),
     };
+  }
+
+  async getYieldStrategy(tokenId: string): Promise<string | null> {
+    const raw = await this.simulateRead(
+      this.config.agentVaultId,
+      "get_yield_strategy",
+      [new Address(tokenId).toScVal()],
+      "vault"
+    );
+    return raw ? String(raw) : null;
   }
 
   async listAgents(owner: string): Promise<string[]> {
@@ -533,6 +547,22 @@ export class KrestVaultClient {
         new Address(params.signer.publicKey).toScVal(),
         new Address(params.tokenId).toScVal(),
         nativeToScVal(params.amountStroops, { type: "i128" }),
+      ],
+      "vault"
+    );
+  }
+
+  async harvestStrategyYield(params: {
+    signer: TxSigner;
+    tokenId: string;
+  }): Promise<TxWriteResult> {
+    return this.invokeWrite(
+      params.signer,
+      this.config.agentVaultId,
+      "harvest_strategy_yield",
+      [
+        new Address(params.signer.publicKey).toScVal(),
+        new Address(params.tokenId).toScVal(),
       ],
       "vault"
     );

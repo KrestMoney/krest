@@ -634,3 +634,244 @@ fn test_pq_guard_cannot_be_disabled_without_pq_signature() {
         .withdraw_owner(&h.owner, &h.token_id, &h.owner, &1_000_000_000, &true);
     let _ = Bytes::new(&h.env);
 }
+
+
+// ---------------------------------------------------------------------------
+// DeFindex / Blend v2 automatic principal yield deployment
+// ---------------------------------------------------------------------------
+
+#[contracttype]
+#[derive(Clone)]
+enum MockStrategyKey {
+    Asset,
+    VaultBalance(Address),
+}
+
+#[contract]
+pub struct TestDefindexStrategy;
+
+#[contractimpl]
+impl TestDefindexStrategy {
+    pub fn init(env: Env, asset: Address) {
+        env.storage().instance().set(&MockStrategyKey::Asset, &asset);
+    }
+
+    pub fn asset(env: Env) -> Address {
+        env.storage()
+            .instance()
+            .get(&MockStrategyKey::Asset)
+            .unwrap()
+    }
+
+    pub fn deposit(env: Env, amount: i128, from: Address) -> i128 {
+        from.require_auth();
+        let asset = Self::asset(env.clone());
+        TokenClient::new(&env, &asset).transfer(&from, &env.current_contract_address(), &amount);
+        let cur: i128 = env
+            .storage()
+            .persistent()
+            .get(&MockStrategyKey::VaultBalance(from.clone()))
+            .unwrap_or(0);
+        let next = cur + amount;
+        env.storage()
+            .persistent()
+            .set(&MockStrategyKey::VaultBalance(from), &next);
+        next
+    }
+
+    pub fn withdraw(env: Env, amount: i128, from: Address, to: Address) -> i128 {
+        from.require_auth();
+        let asset = Self::asset(env.clone());
+        let cur: i128 = env
+            .storage()
+            .persistent()
+            .get(&MockStrategyKey::VaultBalance(from.clone()))
+            .unwrap_or(0);
+        assert!(cur >= amount, "insufficient strategy balance");
+        let next = cur - amount;
+        env.storage()
+            .persistent()
+            .set(&MockStrategyKey::VaultBalance(from), &next);
+        TokenClient::new(&env, &asset).transfer(&env.current_contract_address(), &to, &amount);
+        next
+    }
+
+    pub fn balance(env: Env, from: Address) -> i128 {
+        env.storage()
+            .persistent()
+            .get(&MockStrategyKey::VaultBalance(from))
+            .unwrap_or(0)
+    }
+
+    pub fn harvest(_env: Env, _from: Address, _data: Option<Bytes>) {}
+
+    /// Test helper: credit accrued yield into the vault position (caller mints tokens to strategy).
+    pub fn credit_yield(env: Env, for_vault: Address, yield_amount: i128) {
+        let cur: i128 = env
+            .storage()
+            .persistent()
+            .get(&MockStrategyKey::VaultBalance(for_vault.clone()))
+            .unwrap_or(0);
+        env.storage()
+            .persistent()
+            .set(&MockStrategyKey::VaultBalance(for_vault), &(cur + yield_amount));
+    }
+}
+
+#[test]
+fn test_principal_auto_deploys_to_defindex_and_harvests_real_yield_for_agent() {
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().with_mut(|li| {
+        li.timestamp = 1_700_000_000;
+    });
+
+    let admin = Address::generate(&env);
+    let alice = Address::generate(&env);
+    let agent = Address::generate(&env);
+    let merchant = Address::generate(&env);
+    let token_admin = Address::generate(&env);
+
+    let sac = env.register_stellar_asset_contract_v2(token_admin);
+    let token_id = sac.address();
+    StellarAssetClient::new(&env, &token_id).mint(&alice, &1_000_000_000);
+    let token = TokenClient::new(&env, &token_id);
+
+    let strategy_id = env.register(TestDefindexStrategy, ());
+    let strategy = TestDefindexStrategyClient::new(&env, &strategy_id);
+    strategy.init(&token_id);
+
+    let guard_id = env.register(OracleGuardContract, ());
+    let vault_id = env.register(AgentVaultContract, ());
+    let vault = AgentVaultContractClient::new(&env, &vault_id);
+    vault.initialize(&admin, &guard_id);
+    vault.set_yield_strategy(&token_id, &strategy_id);
+    assert_eq!(vault.get_yield_strategy(&token_id), Some(strategy_id.clone()));
+
+    // Alice deposits 500 XLM as locked principal -> automatically deployed into DeFindex strategy!
+    let bal1 = vault.deposit(&alice, &token_id, &500_000_000, &true);
+    assert_eq!(bal1.principal_locked, 500_000_000);
+    assert_eq!(bal1.deployed_in_strategy, 500_000_000);
+    assert_eq!(bal1.accrued_yield, 0);
+    assert_eq!(bal1.spendable_yield, 0);
+    assert_eq!(token.balance(&vault_id), 0);
+    assert_eq!(token.balance(&strategy_id), 500_000_000);
+
+    // Admin cannot swap the strategy while user funds are deployed.
+    let other_strat = env.register(TestDefindexStrategy, ());
+    TestDefindexStrategyClient::new(&env, &other_strat).init(&token_id);
+    assert_eq!(
+        vault.try_set_yield_strategy(&token_id, &other_strat),
+        Err(Ok(VaultError::StrategyLockedWithFunds))
+    );
+
+    // DeFindex / Blend strategy accrues +50 XLM of yield.
+    StellarAssetClient::new(&env, &token_id).mint(&strategy_id, &50_000_000);
+    strategy.credit_yield(&vault_id, &50_000_000);
+    let bal2 = vault.get_balances(&alice, &token_id);
+    assert_eq!(bal2.principal_locked, 500_000_000);
+    assert_eq!(bal2.deployed_in_strategy, 550_000_000);
+    assert_eq!(bal2.accrued_yield, 50_000_000);
+
+    // Alice harvests the real accrued yield straight into spendable_yield for her AI agent.
+    let bal3 = vault.harvest_strategy_yield(&alice, &token_id);
+    assert_eq!(bal3.principal_locked, 500_000_000);
+    assert_eq!(bal3.spendable_yield, 50_000_000);
+    assert_eq!(bal3.accrued_yield, 0);
+    assert_eq!(bal3.deployed_in_strategy, 500_000_000);
+
+    // Alice's AI agent spends 10 XLM of that harvested yield; locked principal remains untouched in DeFindex.
+    vault.register_agent(
+        &alice,
+        &agent,
+        &symbol_short!("ai_bot"),
+        &25_000_000,
+        &50_000_000,
+        &Vec::from_array(&env, [merchant.clone()]),
+        &Vec::from_array(&env, [token_id.clone()]),
+        &false,
+        &0,
+    );
+    vault.execute_agent_payment(
+        &agent,
+        &token_id,
+        &merchant,
+        &10_000_000,
+        &None,
+        &7,
+        &symbol_short!("defi_01"),
+    );
+    assert_eq!(token.balance(&merchant), 10_000_000);
+
+    // Alice withdraws her 500 XLM principal using Protocol 30 ML-DSA-44 guard -> unwinds from DeFindex!
+    let (sk, pk) = pq_keypair();
+    vault.enable_pq_guard(&alice, &BytesN::from_array(&env, &pk));
+    let sig = pq_sign(
+        &sk,
+        &pq_message(
+            b"KREST-PQ-WITHDRAW-V1",
+            &vault_id,
+            &alice,
+            &token_id,
+            &alice,
+            500_000_000,
+            0,
+        ),
+    );
+    let bal4 = vault.withdraw_principal_pq(
+        &alice,
+        &token_id,
+        &alice,
+        &500_000_000,
+        &BytesN::from_array(&env, &sig),
+    );
+    assert_eq!(bal4.principal_locked, 0);
+    assert_eq!(bal4.deployed_in_strategy, 0);
+    assert_eq!(token.balance(&alice), 1_000_000_000);
+}
+
+#[test]
+fn test_multi_user_defindex_strategy_yield_isolation() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let admin = Address::generate(&env);
+    let alice = Address::generate(&env);
+    let bob = Address::generate(&env);
+    let token_admin = Address::generate(&env);
+
+    let sac = env.register_stellar_asset_contract_v2(token_admin);
+    let token_id = sac.address();
+    StellarAssetClient::new(&env, &token_id).mint(&alice, &1_000_000_000);
+    StellarAssetClient::new(&env, &token_id).mint(&bob, &1_000_000_000);
+
+    let strategy_id = env.register(TestDefindexStrategy, ());
+    let strategy = TestDefindexStrategyClient::new(&env, &strategy_id);
+    strategy.init(&token_id);
+
+    let guard_id = env.register(OracleGuardContract, ());
+    let vault_id = env.register(AgentVaultContract, ());
+    let vault = AgentVaultContractClient::new(&env, &vault_id);
+    vault.initialize(&admin, &guard_id);
+    vault.set_yield_strategy(&token_id, &strategy_id);
+
+    // Alice deposits 100 -> earns +20 yield (total 120)
+    vault.deposit(&alice, &token_id, &100_000_000, &true);
+    StellarAssetClient::new(&env, &token_id).mint(&strategy_id, &20_000_000);
+    strategy.credit_yield(&vault_id, &20_000_000);
+
+    // Bob deposits 120 after Alice earned yield -> Bob gets proportional shares and 0 accrued yield
+    let bob_bal = vault.deposit(&bob, &token_id, &120_000_000, &true);
+    assert_eq!(bob_bal.principal_locked, 120_000_000);
+    assert_eq!(bob_bal.accrued_yield, 0);
+
+    // Alice harvests her +20 yield; Bob's 120 principal is completely unaffected
+    let alice_after = vault.harvest_strategy_yield(&alice, &token_id);
+    assert_eq!(alice_after.spendable_yield, 20_000_000);
+    assert_eq!(alice_after.principal_locked, 100_000_000);
+
+    let bob_after = vault.get_balances(&bob, &token_id);
+    assert_eq!(bob_after.principal_locked, 120_000_000);
+    assert_eq!(bob_after.deployed_in_strategy, 120_000_000);
+    assert_eq!(bob_after.accrued_yield, 0);
+}

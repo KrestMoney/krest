@@ -20,6 +20,10 @@ export const VAULT_ERRORS: Record<number, { name: string; description: string }>
   19: { name: "PqGuardNotEnabled", description: "Post-quantum ML-DSA guard is not enabled for this treasury." },
   20: { name: "PqGuardAlreadyEnabled", description: "Post-quantum ML-DSA guard is already enabled for this treasury." },
   21: { name: "InvalidPqMessage", description: "Address could not be encoded into a 56-character strkey for ML-DSA signing." },
+  22: { name: "InvalidStrategy", description: "Yield strategy contract is invalid or does not match the token asset." },
+  23: { name: "StrategyNotConfigured", description: "No DeFindex yield strategy is configured for this token." },
+  24: { name: "NoAccruedYield", description: "No unharvested yield has accrued in the DeFindex strategy yet." },
+  25: { name: "StrategyLockedWithFunds", description: "Yield strategy cannot be changed while user principal is deployed." },
 };
 
 export const ORACLE_GUARD_ERRORS: Record<number, { name: string; description: string }> = {

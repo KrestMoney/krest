@@ -12,7 +12,10 @@
                       "oracleGuardId":  "CBOIJ4HV2UB7GJ2CCPEONLDRN4JXSDTWETGW6M3VDXXZADRAHOSSCRW6",
                       "redstoneSep40AdapterId":  "CAH6IPWWNR3X5VO6ZAFRUS4WCYW2CA4UOQW7D73D6PFVAZUUY5KHGKSA",
                       "legacyAgentVaultV1Id":  "CBFQGC3WRGBF2QSOROH3R4I2Y27DQME4R5TQADMZFYWWPSMHNE4674XF",
-                      "agentVaultId":  "CB7VEDCZSVSGS2RPFJJVCITYDLNV3FF3IMHMIDA4JSP6X725NPRWU4CP"
+                      "legacyAgentVaultV2Id":  "CB7VEDCZSVSGS2RPFJJVCITYDLNV3FF3IMHMIDA4JSP6X725NPRWU4CP",
+                      "agentVaultId":  "CDINU4RFIJG3IEBXQFKHYYG5C53RKOFMG5HGO2PQFKMCEYRZJEMJ2U2U",
+                      "defindexXlmStrategyId":  "CDVLOSPJPQOTB6ZCWO5VSGTOLGMKTXSFWYTUP572GTPNOWX4F76X3HPM",
+                      "blendV2PoolId":  "CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF"
                   },
     "oracles":  {
                     "reflectorCrypto":  "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63",
@@ -102,6 +105,24 @@
                                                      "payment_id":  1,
                                                      "payment_ref":  "v2_usdc",
                                                      "timestamp":  1797626330,
+                                                     "token":  "CD7724ZI6PJFZQQBHZEXIHIQCE5ZVW6ODTIX3VLLHKIXHWLPLPQDX73V"
+                                                 },
+                         "defindexXlmPrincipalDeposit":  {
+                                                             "accrued_yield":  "401",
+                                                             "deployed_in_strategy":  "100000400",
+                                                             "principal_locked":  "99999999",
+                                                             "spendable_yield":  "50000000",
+                                                             "total_balance":  "150000400"
+                                                         },
+                         "vaultV3FirstReceipt":  {
+                                                     "agent":  "GAUVQ5GM7IXPIGDUIU4H6YIDQTIQ3K7AOO23TJWGACOLIHW4SQ3GXYCP",
+                                                     "amount":  "2500000",
+                                                     "merchant":  "GC3HPPCDS72MZS3AFCUKQ4TS3OGLGV7BPLSRFOP4VYV63WGTPDFAK23O",
+                                                     "oracle_price_14dec":  "99980326689189",
+                                                     "owner":  "GAFN6RDC7VVP6IA4SKFNUJCA73A36KNV5FCAVB3VBEL6KFSW7V27QDYQ",
+                                                     "payment_id":  1,
+                                                     "payment_ref":  "v3_usdc",
+                                                     "timestamp":  1797668285,
                                                      "token":  "CD7724ZI6PJFZQQBHZEXIHIQCE5ZVW6ODTIX3VLLHKIXHWLPLPQDX73V"
                                                  }
                      },

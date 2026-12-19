@@ -54,7 +54,7 @@ async function main(): Promise<void> {
   if (!fb.ok) throw new Error(`Friendbot failed: HTTP ${fb.status}`);
 
   const principal = 20_0000000n; // 20 XLM
-  step(2, "Depositing 20 XLM as LOCKED PRINCIPAL into this wallet's own treasury");
+  step(2, "Depositing 20 XLM as LOCKED PRINCIPAL (auto-deploys into DeFindex -> Blend v2)");
   const dep = await client.deposit({
     signer,
     tokenId: config.nativeXlmSacId,
@@ -63,7 +63,13 @@ async function main(): Promise<void> {
   });
   console.log(`   tx ${dep.explorerUrl}`);
   const bal = await client.getVaultBalances(owner.publicKey(), config.nativeXlmSacId);
-  console.log(`   treasury principal_locked = ${bal.principal_locked}`);
+  console.log(
+    `   principal_locked = ${bal.principal_locked} | deployed_in_defindex = ${bal.deployed_in_strategy} | accrued_yield = ${bal.accrued_yield}`
+  );
+  if (BigInt(bal.deployed_in_strategy) <= 0n) {
+    throw new Error("Expected principal to be auto-deployed into DeFindex/Blend v2 strategy");
+  }
+  const actualPrincipal = BigInt(bal.principal_locked);
   const demoBal = await client.getVaultBalances(config.deployerAddress, config.nativeXlmSacId);
   console.log(`   (demo treasury untouched: principal_locked = ${demoBal.principal_locked})`);
 
@@ -135,8 +141,10 @@ async function main(): Promise<void> {
   console.log(`   tx ${wd.explorerUrl}`);
   const after = await client.getVaultBalances(owner.publicKey(), config.nativeXlmSacId);
   const t = await client.getTreasury(owner.publicKey());
-  console.log(`   principal_locked = ${after.principal_locked}, pq_nonce = ${t.pq_nonce}`);
-  if (after.principal_locked !== (principal - amount).toString() || t.pq_nonce !== nonce0 + 1) {
+  console.log(
+    `   principal_locked = ${after.principal_locked}, deployed_in_defindex = ${after.deployed_in_strategy}, pq_nonce = ${t.pq_nonce}`
+  );
+  if (after.principal_locked !== (actualPrincipal - amount).toString() || t.pq_nonce !== nonce0 + 1) {
     throw new Error("Unexpected balance or nonce after PQ withdrawal");
   }
 

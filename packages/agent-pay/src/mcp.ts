@@ -168,10 +168,14 @@ async function handleToolCall(
         USDC: {
           principalLocked: formatStroopsToToken(usdcBalances.principal_locked),
           spendableYield: formatStroopsToToken(usdcBalances.spendable_yield),
+          accruedYield: formatStroopsToToken(usdcBalances.accrued_yield),
+          deployedInStrategy: formatStroopsToToken(usdcBalances.deployed_in_strategy),
         },
         XLM: {
           principalLocked: formatStroopsToToken(xlmBalances.principal_locked),
           spendableYield: formatStroopsToToken(xlmBalances.spendable_yield),
+          accruedYield: formatStroopsToToken(xlmBalances.accrued_yield),
+          deployedInStrategy: formatStroopsToToken(xlmBalances.deployed_in_strategy),
         },
       },
       agents: agents.map((a) => ({

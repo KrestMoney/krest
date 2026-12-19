@@ -10,9 +10,11 @@ interface NavbarProps {
   oracleGuardId?: string;
   redstoneSep40AdapterId?: string;
   agentVaultId?: string;
+  defindexStrategyId?: string | null;
   oracleGuardExplorerUrl?: string;
   redstoneAdapterExplorerUrl?: string;
   agentVaultExplorerUrl?: string;
+  defindexStrategyExplorerUrl?: string | null;
   oracleGuardLabUrl?: string;
   agentVaultLabUrl?: string;
   walletSlot?: React.ReactNode;
@@ -32,9 +34,11 @@ export function Navbar({
   oracleGuardId,
   redstoneSep40AdapterId,
   agentVaultId,
+  defindexStrategyId,
   oracleGuardExplorerUrl,
   redstoneAdapterExplorerUrl,
   agentVaultExplorerUrl,
+  defindexStrategyExplorerUrl,
   oracleGuardLabUrl,
   agentVaultLabUrl,
   walletSlot,
@@ -83,6 +87,16 @@ export function Navbar({
             label: "RedStoneSep40Adapter · Stellar Expert",
             sublabel: redstoneSep40AdapterId,
             href: redstoneAdapterExplorerUrl,
+            external: true,
+          },
+        ]
+      : []),
+    ...(defindexStrategyExplorerUrl
+      ? [
+          {
+            label: "DeFindex Blend v2 Strategy · Stellar Expert",
+            sublabel: defindexStrategyId ?? undefined,
+            href: defindexStrategyExplorerUrl,
             external: true,
           },
         ]

@@ -29,6 +29,8 @@ export async function GET(req: NextRequest) {
       treasury,
       xlmBalances,
       usdcBalances,
+      xlmStrategyId,
+      usdcStrategyId,
       agentAddresses,
       receiptCount,
       receipts,
@@ -45,6 +47,8 @@ export async function GET(req: NextRequest) {
       client.getTreasury(owner),
       client.getVaultBalances(owner, config.nativeXlmSacId),
       client.getVaultBalances(owner, config.usdcSacId),
+      client.getYieldStrategy(config.nativeXlmSacId).catch(() => null),
+      client.getYieldStrategy(config.usdcSacId).catch(() => null),
       client.listAgents(owner),
       client.getReceiptCount(),
       client.listReceipts(ownerParam ? 200 : 30),
@@ -183,16 +187,28 @@ export async function GET(req: NextRequest) {
         balancesByCurrency: {
           USDC: {
             tokenId: config.usdcSacId,
+            strategyId: usdcStrategyId,
+            strategyExplorerUrl: usdcStrategyId
+              ? getStellarExpertContractUrl(config.network, usdcStrategyId)
+              : null,
             ...usdcBalances,
             principalFormatted: formatStroopsToToken(usdcBalances.principal_locked),
             yieldFormatted: formatStroopsToToken(usdcBalances.spendable_yield),
+            accruedFormatted: formatStroopsToToken(usdcBalances.accrued_yield),
+            deployedFormatted: formatStroopsToToken(usdcBalances.deployed_in_strategy),
             totalFormatted: formatStroopsToToken(usdcBalances.total_balance),
           },
           XLM: {
             tokenId: config.nativeXlmSacId,
+            strategyId: xlmStrategyId,
+            strategyExplorerUrl: xlmStrategyId
+              ? getStellarExpertContractUrl(config.network, xlmStrategyId)
+              : null,
             ...xlmBalances,
             principalFormatted: formatStroopsToToken(xlmBalances.principal_locked),
             yieldFormatted: formatStroopsToToken(xlmBalances.spendable_yield),
+            accruedFormatted: formatStroopsToToken(xlmBalances.accrued_yield),
+            deployedFormatted: formatStroopsToToken(xlmBalances.deployed_in_strategy),
             totalFormatted: formatStroopsToToken(xlmBalances.total_balance),
           },
         },

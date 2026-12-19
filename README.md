@@ -16,6 +16,7 @@ Krest is a self-service treasury for AI agents on Stellar. Connect a wallet, ope
 | Capability | Status |
 | :--- | :--- |
 | Multi-user treasuries: every wallet gets an isolated on-chain treasury, agents, and kill switch | Live on Testnet, covered by contract tests and a live E2E isolation check |
+| **Live Stellar yield deployment (DeFindex + Blend v2):** XLM locked principal automatically deploys into DeFindex's Blend v2 Autocompound Strategy and accrues live APY harvestable into `spendable_yield` | Live on Testnet |
 | Wallet connect with **Varial / Freighter** (plus a browser-only Local Testnet Wallet) | In the app |
 | x402 and MPP HTTP `402` payments in `USDC` or `XLM` (`krest-agent-pay` SDK + `krest-pay` CLI + `krest-mcp` MCP server) | Live on Testnet |
 | 2-provider on-chain oracle consensus (`min_sources = 2`, Reflector + RedStone via `RedStoneSep40Adapter`) | Live on Testnet |
@@ -25,10 +26,11 @@ Not included (to be precise): MetaMask connect, ZK proofs, smart-account `__chec
 
 ### Stellar 2026 tracks this connects
 
-1. **Agents got wallets (x402 and MPP):** HTTP `402` challenge and on-chain proof verification, SDK, CLI, payments explorer.
+1. **Agents got wallets (x402 and MPP):** HTTP `402` challenge and on-chain proof verification, SDK, CLI, MCP server, payments explorer.
 2. **Better data (Reflector + RedStone):** `OracleGuard` plus our `RedStoneSep40Adapter` give true two-provider consensus before any settlement.
-3. **Protocol 30 "Bell":** native ML-DSA-44 verification guards principal withdrawals; `soroban-sdk 30.0.0` and Protocol 30 `#[contractevent]` receipts.
-4. **Wider reach:** real wallet connection through Varial (formerly Freighter).
+3. **More to plug into (DeFindex + Blend v2):** Locked XLM principal automatically deploys into DeFindex's Blend v2 Autocompound Strategy (`CDVLOS…3HPM` → Blend v2 Pool `CCEBVD…4HGF`), earning live Stellar yield harvestable into `spendable_yield`.
+4. **Protocol 30 "Bell":** native ML-DSA-44 verification guards principal withdrawals; `soroban-sdk 30.0.0` and Protocol 30 `#[contractevent]` receipts.
+5. **Wider reach:** real wallet connection through Varial (formerly Freighter).
 
 ---
 
@@ -38,18 +40,20 @@ Click any ID to verify on **Stellar Expert (Testnet)**.
 
 | Component | Contract ID / Tx |
 | :--- | :--- |
-| **`AgentVault` v2** (multi-user, ML-DSA guard) | [`CB7VEDCZSVSGS2RPFJJVCITYDLNV3FF3IMHMIDA4JSP6X725NPRWU4CP`](https://stellar.expert/explorer/testnet/contract/CB7VEDCZSVSGS2RPFJJVCITYDLNV3FF3IMHMIDA4JSP6X725NPRWU4CP) |
+| **`AgentVault` v3** (multi-user, DeFindex/Blend v2 auto-yield, ML-DSA guard) | [`CDINU4RFIJG3IEBXQFKHYYG5C53RKOFMG5HGO2PQFKMCEYRZJEMJ2U2U`](https://stellar.expert/explorer/testnet/contract/CDINU4RFIJG3IEBXQFKHYYG5C53RKOFMG5HGO2PQFKMCEYRZJEMJ2U2U) |
+| **DeFindex XLM Blend v2 Autocompound Strategy** | [`CDVLOSPJPQOTB6ZCWO5VSGTOLGMKTXSFWYTUP572GTPNOWX4F76X3HPM`](https://stellar.expert/explorer/testnet/contract/CDVLOSPJPQOTB6ZCWO5VSGTOLGMKTXSFWYTUP572GTPNOWX4F76X3HPM) |
+| **Blend v2 Lending Pool (TestnetV2)** | [`CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF`](https://stellar.expert/explorer/testnet/contract/CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF) |
 | **`OracleGuard`** (`min_sources = 2`) | [`CBOIJ4HV2UB7GJ2CCPEONLDRN4JXSDTWETGW6M3VDXXZADRAHOSSCRW6`](https://stellar.expert/explorer/testnet/contract/CBOIJ4HV2UB7GJ2CCPEONLDRN4JXSDTWETGW6M3VDXXZADRAHOSSCRW6) |
 | **`RedStoneSep40Adapter`** | [`CAH6IPWWNR3X5VO6ZAFRUS4WCYW2CA4UOQW7D73D6PFVAZUUY5KHGKSA`](https://stellar.expert/explorer/testnet/contract/CAH6IPWWNR3X5VO6ZAFRUS4WCYW2CA4UOQW7D73D6PFVAZUUY5KHGKSA) |
 | Reflector Crypto / FX / DEX feeds | [`CCYOZJ…RN63`](https://stellar.expert/explorer/testnet/contract/CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63) · [`CCSSOH…NV4W`](https://stellar.expert/explorer/testnet/contract/CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJBGAAU4VMU5NV4W) · [`CAVLP5…6HLP`](https://stellar.expert/explorer/testnet/contract/CAVLP5DH2GJPZMVO7IJY4CVOD5MWEFTJFVPD2YY2FQXOQHRGHK4D6HLP) |
 | RedStone Multi-Feed | [`CBIHT4…5BK3`](https://stellar.expert/explorer/testnet/contract/CBIHT4HVRIT5OMVLSXZ44J2ZAXYBDDGOSCN3LTN2DOC6SWHDS5IP6BK3) |
 | Testnet USDC SAC / Native XLM SAC | [`CD7724…X73V`](https://stellar.expert/explorer/testnet/contract/CD7724ZI6PJFZQQBHZEXIHIQCE5ZVW6ODTIX3VLLHKIXHWLPLPQDX73V) · [`CDLZFC…GCYSC`](https://stellar.expert/explorer/testnet/contract/CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC) |
-| Brand-new wallet deposits 20 XLM into its own treasury | [`4885a249…6f7224`](https://stellar.expert/explorer/testnet/tx/4885a249dbac72ea2c3a139e6bd5f0448cf640ca3dbf419d7c2bbba9c46f7224) |
-| Binds an ML-DSA-44 public key (Protocol 30 guard) | [`970039a5…d4a4`](https://stellar.expert/explorer/testnet/tx/970039a5e67beac9d9379edab18d441df440c08d9c679bd077714b0deec0d4a4) |
-| Principal released by a **post-quantum signature verified on-chain** | [`9a2a699e…3a`](https://stellar.expert/explorer/testnet/tx/9a2a699ebbef9f2620b363c866d99eba6f99844fbd6dc424b5c107a4bb3b368a) |
-| Guard disabled (also needs a PQ signature) | [`e82b7d56…29db`](https://stellar.expert/explorer/testnet/tx/e82b7d56c7da1f7986c99772ff5dfc56b0bf309db4a0a5ca380cdb601a5b29db) |
-| Legacy single-owner vault v1 (4 earlier receipts) | [`CBFQGC…674XF`](https://stellar.expert/explorer/testnet/contract/CBFQGC3WRGBF2QSOROH3R4I2Y27DQME4R5TQADMZFYWWPSMHNE4674XF) |
-| Live USDC x402 checkout through vault v2, guarded by 2-provider consensus (receipt #2) | [`e69489eb…1913`](https://stellar.expert/explorer/testnet/tx/e69489eb5feb240d1ea3bfc590fcdad70998acbc2c34ad37e98f62c167551913) |
+| Brand-new wallet deposits 20 XLM principal (auto-deployed into **DeFindex → Blend v2**) | [`7861f6bc…2dd02f`](https://stellar.expert/explorer/testnet/tx/7861f6bc9b566348df1a9bcd33a69417ab05eefd438907e12ed574206e2dd02f) |
+| Live **DeFindex / Blend v2 yield harvest** (`+2,846` stroops moved from Blend v2 into `spendable_yield`) | [`1571ed99…4894db`](https://stellar.expert/explorer/testnet/tx/1571ed9924ab8015d427d820a8304a800ea1fa056317986a5d279004234894db) |
+| Binds an ML-DSA-44 public key (Protocol 30 guard) | [`f1553e91…41038f`](https://stellar.expert/explorer/testnet/tx/f1553e91aecb059b36982ce0b020d50f2192744cf4dfe54d5e6692a56b41038f) |
+| Principal unwound from **DeFindex → Blend v2** via **post-quantum ML-DSA-44 signature verified on-chain** | [`f7627be8…352271`](https://stellar.expert/explorer/testnet/tx/f7627be894ecb9e98c2b5fde836f2db3e3db7f41c24b93226f9f5d1fdd352271) |
+| Guard disabled (also needs a PQ signature) | [`d3a27c4e…98ffcc`](https://stellar.expert/explorer/testnet/tx/d3a27c4e7ead7c55d883fa494508f4d54a3f572599e32d50c67daa344198ffcc) |
+| Live USDC x402 checkout through vault v3, guarded by 2-provider consensus (receipt #2) | [`d2a64846…6fe6e4`](https://stellar.expert/explorer/testnet/tx/d2a64846357f6f0421e5100d672c68cbd39791f093a285a0d25f53621c6fe6e4) |
 
 Re-run the post-quantum proof yourself with a throwaway wallet (needs only network access):
 
@@ -123,7 +127,7 @@ Any MCP-compatible AI agent (Claude Desktop, Cursor, Windsurf, Antigravity) can 
 ### 5. Tests
 ```bash
 npm test                                      # SDK / x402 tests (Vitest)
-cargo test -p krest-integration-tests --offline   # 19 Soroban tests
+cargo test -p krest-integration-tests --offline   # 21 Soroban tests
 npm run build                                 # production build
 powershell -File scripts/e2e-verify.ps1       # live Testnet end-to-end
 ```

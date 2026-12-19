@@ -55,8 +55,12 @@ interface ReceiptView {
 
 interface CurrencyBalances {
   tokenId: string;
+  strategyId?: string | null;
+  strategyExplorerUrl?: string | null;
   principal_locked: string;
   spendable_yield: string;
+  accrued_yield?: string;
+  deployed_in_strategy?: string;
 }
 
 interface StateView {
@@ -303,6 +307,14 @@ export function TreasuryApp() {
       })
     );
 
+  const doHarvestLiveYield = () =>
+    run(`Harvest DeFindex ${currency} yield`, () =>
+      client!.harvestStrategyYield({
+        signer: wallet!.signer,
+        tokenId,
+      })
+    );
+
   const doWithdraw = () => {
     const amount = toStroops(withdrawAmount);
     if (withdrawFrom === "yield" || !pqEnabled) {
@@ -467,9 +479,13 @@ export function TreasuryApp() {
         oracleGuardId={state?.contracts.oracleGuardId}
         redstoneSep40AdapterId={state?.contracts.redstoneSep40AdapterId}
         agentVaultId={state?.contracts.agentVaultId}
+        defindexStrategyId={state?.vault.balancesByCurrency.XLM.strategyId}
         oracleGuardExplorerUrl={state?.contracts.oracleGuardExplorerUrl}
         redstoneAdapterExplorerUrl={state?.contracts.redstoneAdapterExplorerUrl}
         agentVaultExplorerUrl={state?.contracts.agentVaultExplorerUrl}
+        defindexStrategyExplorerUrl={
+          state?.vault.balancesByCurrency.XLM.strategyExplorerUrl
+        }
         oracleGuardLabUrl={state?.contracts.oracleGuardLabUrl}
         agentVaultLabUrl={state?.contracts.agentVaultLabUrl}
         walletSlot={walletSlot}
@@ -626,18 +642,58 @@ export function TreasuryApp() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <TiltCard className="p-5 space-y-2">
-                    <div className="text-xs font-medium text-muted">Locked principal</div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-muted">Locked principal</span>
+                      {balances?.strategyId && (
+                        <span className="px-2 py-0.5 rounded-full bg-settled text-white text-[10px] font-semibold">
+                          DeFindex · Blend v2
+                        </span>
+                      )}
+                    </div>
                     <div className="text-2xl font-semibold krest-numeric">
                       {fmt(balances?.principal_locked ?? "0")} {currency}
                     </div>
-                    <p className="text-xs text-muted">Agents can never touch this.</p>
+                    <p className="text-xs text-muted">
+                      {balances?.strategyId ? (
+                        <>
+                          Auto-deployed in{" "}
+                          <a
+                            href={balances.strategyExplorerUrl ?? "#"}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-accent hover:underline"
+                          >
+                            DeFindex Blend v2
+                          </a>{" "}
+                          ({fmt(balances.deployed_in_strategy ?? "0")} {currency} live)
+                        </>
+                      ) : (
+                        "Agents can never touch this."
+                      )}
+                    </p>
                   </TiltCard>
                   <TiltCard className="p-5 space-y-2">
-                    <div className="text-xs font-medium text-muted">Spendable yield budget</div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-muted">Spendable yield budget</span>
+                      {balances?.strategyId && BigInt(balances.accrued_yield ?? "0") > 0n && (
+                        <button
+                          type="button"
+                          onClick={doHarvestLiveYield}
+                          disabled={Boolean(busy)}
+                          className="px-2 py-0.5 rounded-full bg-accent text-white text-[10px] font-semibold hover:bg-accent-hover disabled:opacity-50"
+                        >
+                          Harvest +{fmt(balances.accrued_yield ?? "0")}
+                        </button>
+                      )}
+                    </div>
                     <div className="text-2xl font-semibold krest-numeric">
                       {fmt(balances?.spendable_yield ?? "0")} {currency}
                     </div>
-                    <p className="text-xs text-muted">What your agents may spend.</p>
+                    <p className="text-xs text-muted krest-numeric">
+                      {balances?.strategyId
+                        ? `Live accrued in DeFindex: +${balances.accrued_yield ?? "0"} stroops`
+                        : "What your agents may spend."}
+                    </p>
                   </TiltCard>
                   <TiltCard className="p-5 space-y-2">
                     <div className="text-xs font-medium text-muted">Status</div>
@@ -673,9 +729,28 @@ export function TreasuryApp() {
                         <option value="yield">Spendable yield</option>
                       </select>
                     </div>
-                    <MagneticButton onClick={doDeposit} disabled={Boolean(busy)}>
-                      {busy?.startsWith("Deposit") ? "Signing..." : `Deposit ${currency}`}
-                    </MagneticButton>
+                    <div className="flex flex-wrap gap-2">
+                      <MagneticButton onClick={doDeposit} disabled={Boolean(busy)}>
+                        {busy?.startsWith("Deposit") ? "Signing..." : `Deposit ${currency}`}
+                      </MagneticButton>
+                      {balances?.strategyId && (
+                        <MagneticButton
+                          variant="secondary"
+                          onClick={doHarvestLiveYield}
+                          disabled={Boolean(busy) || BigInt(balances.accrued_yield ?? "0") === 0n}
+                        >
+                          {busy?.startsWith("Harvest")
+                            ? "Harvesting..."
+                            : "Harvest DeFindex Yield"}
+                        </MagneticButton>
+                      )}
+                    </div>
+                    {currency === "XLM" && depositMode === "principal" && balances?.strategyId && (
+                      <p className="text-xs text-muted">
+                        Locked XLM principal automatically deploys into DeFindex (Blend v2 pool) to
+                        earn live Stellar APY.
+                      </p>
+                    )}
                     {currency === "USDC" && (
                       <p className="text-xs text-muted">
                         USDC deposits need a USDC trustline and balance on this wallet.

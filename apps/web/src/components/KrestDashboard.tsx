@@ -29,8 +29,12 @@ interface GuardedAssetInfo {
 
 interface CurrencyBalancesInfo {
   tokenId: string;
+  strategyId?: string | null;
+  strategyExplorerUrl?: string | null;
   principal_locked: string;
   spendable_yield: string;
+  accrued_yield?: string;
+  deployed_in_strategy?: string;
   total_balance: string;
   principalFormatted: string;
   yieldFormatted: string;
@@ -379,9 +383,13 @@ export function KrestDashboard() {
         oracleGuardId={state?.contracts.oracleGuardId}
         redstoneSep40AdapterId={state?.contracts.redstoneSep40AdapterId}
         agentVaultId={state?.contracts.agentVaultId}
+        defindexStrategyId={state?.vault.balancesByCurrency.XLM.strategyId}
         oracleGuardExplorerUrl={state?.contracts.oracleGuardExplorerUrl}
         redstoneAdapterExplorerUrl={state?.contracts.redstoneAdapterExplorerUrl}
         agentVaultExplorerUrl={state?.contracts.agentVaultExplorerUrl}
+        defindexStrategyExplorerUrl={
+          state?.vault.balancesByCurrency.XLM.strategyExplorerUrl
+        }
         oracleGuardLabUrl={state?.contracts.oracleGuardLabUrl}
         agentVaultLabUrl={state?.contracts.agentVaultLabUrl}
       />
@@ -511,8 +519,14 @@ export function KrestDashboard() {
               <TiltCard className="p-5 space-y-2">
                 <div className="flex items-center justify-between text-xs font-medium text-muted">
                   <span>Locked Principal ({activeCurrency})</span>
-                  <span className="px-2 py-0.5 rounded-md bg-secondary text-ink">
-                    Protected
+                  <span
+                    className={`px-2 py-0.5 rounded-md ${
+                      activeBalances?.strategyId
+                        ? "bg-settled text-white"
+                        : "bg-secondary text-ink"
+                    }`}
+                  >
+                    {activeBalances?.strategyId ? "DeFindex · Blend v2" : "Protected"}
                   </span>
                 </div>
                 <div className="text-2xl font-semibold krest-numeric text-ink">
@@ -525,6 +539,8 @@ export function KrestDashboard() {
                 <p className="text-xs text-muted krest-numeric">
                   {loading
                     ? "Untouchable by delegated agent keys"
+                    : activeBalances?.strategyId
+                    ? `Earning in DeFindex (+${activeBalances.accrued_yield ?? "0"} stroops accrued)`
                     : `Also ${formatStroops(
                         secondaryBalances?.principal_locked ?? "0"
                       )} ${secondaryCurrency} locked`}

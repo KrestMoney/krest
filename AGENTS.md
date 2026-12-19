@@ -26,7 +26,7 @@ Krest ships a zero-dependency stdio **Model Context Protocol (MCP)** server insi
         "NEXT_PUBLIC_STELLAR_HORIZON_URL": "https://horizon-testnet.stellar.org",
         "NEXT_PUBLIC_ORACLE_GUARD_CONTRACT_ID": "CBOIJ4HV2UB7GJ2CCPEONLDRN4JXSDTWETGW6M3VDXXZADRAHOSSCRW6",
         "NEXT_PUBLIC_REDSTONE_SEP40_ADAPTER_ID": "CAH6IPWWNR3X5VO6ZAFRUS4WCYW2CA4UOQW7D73D6PFVAZUUY5KHGKSA",
-        "NEXT_PUBLIC_AGENT_VAULT_CONTRACT_ID": "CB7VEDCZSVSGS2RPFJJVCITYDLNV3FF3IMHMIDA4JSP6X725NPRWU4CP",
+        "NEXT_PUBLIC_AGENT_VAULT_CONTRACT_ID": "CDINU4RFIJG3IEBXQFKHYYG5C53RKOFMG5HGO2PQFKMCEYRZJEMJ2U2U",
         "NEXT_PUBLIC_REFLECTOR_CRYPTO_ORACLE": "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63",
         "NEXT_PUBLIC_REFLECTOR_FX_ORACLE": "CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJBGAAU4VMU5NV4W",
         "NEXT_PUBLIC_REFLECTOR_DEX_ORACLE": "CAVLP5DH2GJPZMVO7IJY4CVOD5MWEFTJFVPD2YY2FQXOQHRGHK4D6HLP",
@@ -76,10 +76,10 @@ Krest ships a zero-dependency stdio **Model Context Protocol (MCP)** server insi
 
 ## Project Structure
 
-- `contracts/agent-vault/` — Multi-user `AgentVault` v2 (`soroban-sdk 30.0.0`): per-owner isolated treasuries (`principal_locked` vs `spendable_yield`), per-agent policy firewall, Protocol 30 `#[contractevent]` receipts, and native **ML-DSA-44 (`verify_sig_ml_dsa_44`)** post-quantum principal guard.
+- `contracts/agent-vault/` — Multi-user `AgentVault` v3 (`soroban-sdk 30.0.0`): per-owner isolated treasuries (`principal_locked` auto-deployed into live **DeFindex + Blend v2** yield strategies vs `spendable_yield`), per-agent policy firewall, Protocol 30 `#[contractevent]` receipts, and native **ML-DSA-44 (`verify_sig_ml_dsa_44`)** post-quantum principal guard.
 - `contracts/oracle-guard/` — Reusable SEP-40 multi-oracle medianizer & deviation guard (`min_sources = 2` live on Testnet).
 - `contracts/redstone-sep40-adapter/` — SEP-40 adapter wrapping RedStone Multi-Feed (`read_price_data_for_feed`) for true 2-provider on-chain consensus with Reflector.
-- `contracts/integration-tests/` — Rust test suite (`19` tests covering multi-user isolation, agent hijack prevention, ML-DSA-44 verification, `OracleGuard`, and `RedStoneSep40Adapter`).
+- `contracts/integration-tests/` — Rust test suite (`21` tests covering multi-user isolation, live DeFindex/Blend v2 auto-yield deployment & harvesting, agent hijack prevention, ML-DSA-44 verification, `OracleGuard`, and `RedStoneSep40Adapter`).
 - `packages/agent-pay/` — `krest-agent-pay` npm package: TypeScript SDK (`KrestVaultClient`, `TxSigner`, `agentFetch`, ML-DSA helpers), `krest-pay` CLI, `krest-mcp` stdio MCP server, and Vitest suite.
 - `apps/web/` — Next.js 15 Titanium Orange app: `/` (`My Treasury` wallet app with Varial / Freighter + Local Testnet Wallet), `/demo` (1-click judge sandbox), and live `/api/state`, `/api/config`, `/api/paid/market-brief?currency=USDC|XLM` (HTTP `402`), `/api/agent/run`, and `/api/vault/action` routes.
 - `design/` — Locked Titanium Orange Kinetic Fold brand assets (`tokens.json`, `tokens.css`, logos, icons).
@@ -101,7 +101,7 @@ npm run dev
 - `npm run cli -- status [ownerAddress]` / `npm run cli -- pay <url>` — Run the `krest-pay` x402 CLI.
 - `npm run mcp` — Start the `krest-mcp` stdio MCP server locally.
 - `npm run live-check -w krest-agent-pay` — Run the live Testnet multi-user + Protocol 30 ML-DSA-44 proof with a fresh throwaway wallet.
-- `cargo test -p krest-integration-tests --offline` — Run all 19 Soroban contract tests.
+- `cargo test -p krest-integration-tests --offline` — Run all 21 Soroban contract tests.
 
 ## Engineering Constraints
 

@@ -1,8 +1,9 @@
 #![no_std]
 
 use soroban_sdk::{
-    contract, contractclient, contracterror, contractevent, contractimpl, contracttype, token,
-    Address, Bytes, BytesN, Env, Symbol, Vec,
+    auth::{ContractContext, InvokerContractAuthEntry, SubContractInvocation},
+    contract, contractclient, contracterror, contractevent, contractimpl, contracttype,
+    symbol_short, token, vec, Address, Bytes, BytesN, Env, IntoVal, Symbol, Vec,
 };
 
 #[contractevent]
@@ -60,6 +61,17 @@ pub trait OracleGuardInterface {
     fn usd_value_7dec(env: Env, asset: Asset, asset_amount: i128, asset_decimals: u32) -> i128;
 }
 
+/// Standard DeFindex Strategy interface (`defindex-strategy-core`) used by live
+/// DeFindex Blend v2 Autocompound Strategies on Stellar.
+#[contractclient(name = "DefindexStrategyClient")]
+pub trait DefindexStrategyInterface {
+    fn asset(env: Env) -> Address;
+    fn deposit(env: Env, amount: i128, from: Address) -> i128;
+    fn withdraw(env: Env, amount: i128, from: Address, to: Address) -> i128;
+    fn balance(env: Env, from: Address) -> i128;
+    fn harvest(env: Env, from: Address, data: Option<Bytes>);
+}
+
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
 #[repr(u32)]
@@ -85,6 +97,10 @@ pub enum VaultError {
     PqGuardNotEnabled = 19,
     PqGuardAlreadyEnabled = 20,
     InvalidPqMessage = 21,
+    InvalidStrategy = 22,
+    StrategyNotConfigured = 23,
+    NoAccruedYield = 24,
+    StrategyLockedWithFunds = 25,
 }
 
 /// Platform-level configuration. The admin can only repoint the shared `OracleGuard`;
@@ -118,6 +134,8 @@ pub struct TreasuryView {
 pub struct VaultBalances {
     pub principal_locked: i128,
     pub spendable_yield: i128,
+    pub accrued_yield: i128,
+    pub deployed_in_strategy: i128,
     pub total_balance: i128,
 }
 
@@ -164,6 +182,9 @@ enum DataKey {
     Yield(Address, Address),
     Agent(Address),
     OwnerAgents(Address),
+    YieldStrategy(Address),
+    TotalYieldShares(Address),
+    OwnerYieldShares(Address, Address),
 }
 
 #[contract]
@@ -199,6 +220,44 @@ impl AgentVaultContract {
         Ok(())
     }
 
+    /// Bind a DeFindex yield strategy (e.g., DeFindex Blend v2 Autocompound Strategy) to a token.
+    /// Once registered, all locked principal deposits for that token are automatically deployed into
+    /// the strategy to earn live Stellar yield. Cannot be changed while user funds are deployed.
+    pub fn set_yield_strategy(
+        env: Env,
+        token: Address,
+        strategy: Address,
+    ) -> Result<(), VaultError> {
+        let cfg = read_config(&env)?;
+        cfg.admin.require_auth();
+
+        if read_i128(&env, &DataKey::TotalYieldShares(token.clone())) > 0 {
+            return Err(VaultError::StrategyLockedWithFunds);
+        }
+
+        let strat_client = DefindexStrategyClient::new(&env, &strategy);
+        let strat_asset = strat_client
+            .try_asset()
+            .map_err(|_| VaultError::InvalidStrategy)?
+            .map_err(|_| VaultError::InvalidStrategy)?;
+        if strat_asset != token {
+            return Err(VaultError::InvalidStrategy);
+        }
+
+        let key = DataKey::YieldStrategy(token);
+        env.storage().persistent().set(&key, &strategy);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, TTL_THRESHOLD_LEDGERS, TTL_EXTEND_TO_LEDGERS);
+        Ok(())
+    }
+
+    pub fn get_yield_strategy(env: Env, token: Address) -> Option<Address> {
+        env.storage()
+            .persistent()
+            .get(&DataKey::YieldStrategy(token))
+    }
+
     // ------------------------------------------------------------------
     // Treasury controls (each owner controls only their own treasury)
     // ------------------------------------------------------------------
@@ -221,7 +280,8 @@ impl AgentVaultContract {
         }
     }
 
-    /// Deposit tokens as either locked principal (untouchable by agents) or spendable yield budget.
+    /// Deposit tokens as either locked principal (automatically deployed into the token's
+    /// configured DeFindex / Blend v2 yield strategy when set) or spendable yield budget.
     pub fn deposit(
         env: Env,
         owner: Address,
@@ -235,17 +295,105 @@ impl AgentVaultContract {
             return Err(VaultError::InvalidAmount);
         }
 
+        let vault_addr = env.current_contract_address();
         let token_client = token::Client::new(&env, &token);
-        token_client.transfer(&owner, &env.current_contract_address(), &amount);
 
-        let key = if lock_as_principal {
-            DataKey::Principal(owner.clone(), token.clone())
+        if lock_as_principal {
+            if let Some(strategy_addr) = read_strategy(&env, &token) {
+                let vault_bal_before = token_client.balance(&vault_addr);
+                token_client.transfer(&owner, &vault_addr, &amount);
+
+                let strat_client = DefindexStrategyClient::new(&env, &strategy_addr);
+                let prev_strat_bal = strat_client.balance(&vault_addr);
+
+                // Authorize the nested token.transfer(&vault, &strategy, &amount) invoked by DeFindex.
+                env.authorize_as_current_contract(vec![
+                    &env,
+                    InvokerContractAuthEntry::Contract(SubContractInvocation {
+                        context: ContractContext {
+                            contract: token.clone(),
+                            fn_name: symbol_short!("transfer"),
+                            args: (vault_addr.clone(), strategy_addr.clone(), amount)
+                                .into_val(&env),
+                        },
+                        sub_invocations: vec![&env],
+                    }),
+                ]);
+                let new_strat_bal = strat_client.deposit(&amount, &vault_addr);
+
+                // Return any tiny Blend b_rate dust refunded back to the vault immediately to the owner.
+                let vault_bal_after = token_client.balance(&vault_addr);
+                if vault_bal_after > vault_bal_before {
+                    let dust = vault_bal_after - vault_bal_before;
+                    token_client.transfer(&vault_addr, &owner, &dust);
+                }
+
+                let net_deployed = new_strat_bal
+                    .checked_sub(prev_strat_bal)
+                    .ok_or(VaultError::Overflow)?;
+                if net_deployed <= 0 {
+                    return Err(VaultError::InvalidAmount);
+                }
+
+                let total_shares_key = DataKey::TotalYieldShares(token.clone());
+                let owner_shares_key = DataKey::OwnerYieldShares(owner.clone(), token.clone());
+                let total_shares = read_i128(&env, &total_shares_key);
+                let owner_shares = read_i128(&env, &owner_shares_key);
+
+                let shares_minted = if total_shares == 0 || prev_strat_bal == 0 {
+                    net_deployed
+                } else {
+                    net_deployed
+                        .checked_mul(total_shares)
+                        .ok_or(VaultError::Overflow)?
+                        / prev_strat_bal
+                };
+                if shares_minted <= 0 {
+                    return Err(VaultError::InvalidAmount);
+                }
+
+                write_i128(
+                    &env,
+                    &total_shares_key,
+                    total_shares
+                        .checked_add(shares_minted)
+                        .ok_or(VaultError::Overflow)?,
+                );
+                write_i128(
+                    &env,
+                    &owner_shares_key,
+                    owner_shares
+                        .checked_add(shares_minted)
+                        .ok_or(VaultError::Overflow)?,
+                );
+
+                let pkey = DataKey::Principal(owner.clone(), token.clone());
+                let cur_p = read_i128(&env, &pkey);
+                write_i128(
+                    &env,
+                    &pkey,
+                    cur_p.checked_add(net_deployed).ok_or(VaultError::Overflow)?,
+                );
+            } else {
+                token_client.transfer(&owner, &vault_addr, &amount);
+                let pkey = DataKey::Principal(owner.clone(), token.clone());
+                let cur = read_i128(&env, &pkey);
+                write_i128(
+                    &env,
+                    &pkey,
+                    cur.checked_add(amount).ok_or(VaultError::Overflow)?,
+                );
+            }
         } else {
-            DataKey::Yield(owner.clone(), token.clone())
-        };
-        let cur = read_i128(&env, &key);
-        let next = cur.checked_add(amount).ok_or(VaultError::Overflow)?;
-        write_i128(&env, &key, next);
+            token_client.transfer(&owner, &vault_addr, &amount);
+            let ykey = DataKey::Yield(owner.clone(), token.clone());
+            let cur = read_i128(&env, &ykey);
+            write_i128(
+                &env,
+                &ykey,
+                cur.checked_add(amount).ok_or(VaultError::Overflow)?,
+            );
+        }
 
         // Touch the treasury so its TTL is refreshed together with its balances.
         let t = read_treasury(&env, &owner);
@@ -254,7 +402,7 @@ impl AgentVaultContract {
         Ok(Self::get_balances(env, owner, token))
     }
 
-    /// Credit more spendable yield for agents without disturbing locked principal.
+    /// Credit more spendable yield for agents directly from the owner's wallet.
     pub fn harvest_yield(
         env: Env,
         owner: Address,
@@ -262,6 +410,81 @@ impl AgentVaultContract {
         amount: i128,
     ) -> Result<VaultBalances, VaultError> {
         Self::deposit(env, owner, token, amount, false)
+    }
+
+    /// Harvest real accrued yield earned inside the token's DeFindex / Blend v2 strategy
+    /// directly into the owner's `spendable_yield` agent budget while principal stays locked.
+    pub fn harvest_strategy_yield(
+        env: Env,
+        owner: Address,
+        token: Address,
+    ) -> Result<VaultBalances, VaultError> {
+        read_config(&env)?;
+        owner.require_auth();
+
+        let strategy_addr = read_strategy(&env, &token).ok_or(VaultError::StrategyNotConfigured)?;
+        let total_shares_key = DataKey::TotalYieldShares(token.clone());
+        let owner_shares_key = DataKey::OwnerYieldShares(owner.clone(), token.clone());
+        let total_shares = read_i128(&env, &total_shares_key);
+        let owner_shares = read_i128(&env, &owner_shares_key);
+        if owner_shares <= 0 || total_shares <= 0 {
+            return Err(VaultError::NoAccruedYield);
+        }
+
+        let vault_addr = env.current_contract_address();
+        let strat_client = DefindexStrategyClient::new(&env, &strategy_addr);
+        let vault_strat_bal = strat_client.balance(&vault_addr);
+        if vault_strat_bal <= 0 {
+            return Err(VaultError::NoAccruedYield);
+        }
+
+        let owner_value = owner_shares
+            .checked_mul(vault_strat_bal)
+            .ok_or(VaultError::Overflow)?
+            / total_shares;
+        let principal_locked = read_i128(&env, &DataKey::Principal(owner.clone(), token.clone()));
+        if owner_value <= principal_locked {
+            return Err(VaultError::NoAccruedYield);
+        }
+
+        let accrued = owner_value - principal_locked;
+        // Ceiling division ensures harvesting never dilutes other depositors' share value.
+        let mut shares_to_burn = (accrued
+            .checked_mul(total_shares)
+            .ok_or(VaultError::Overflow)?
+            .checked_add(vault_strat_bal - 1)
+            .ok_or(VaultError::Overflow)?)
+            / vault_strat_bal;
+        if shares_to_burn >= owner_shares && principal_locked > 0 {
+            shares_to_burn = owner_shares - 1;
+        }
+        if shares_to_burn <= 0 {
+            return Err(VaultError::NoAccruedYield);
+        }
+
+        let token_client = token::Client::new(&env, &token);
+        let bal_before = token_client.balance(&vault_addr);
+        strat_client.withdraw(&accrued, &vault_addr, &vault_addr);
+        let bal_after = token_client.balance(&vault_addr);
+        let received = bal_after
+            .checked_sub(bal_before)
+            .ok_or(VaultError::Overflow)?;
+        if received <= 0 {
+            return Err(VaultError::NoAccruedYield);
+        }
+
+        write_i128(&env, &owner_shares_key, owner_shares - shares_to_burn);
+        write_i128(&env, &total_shares_key, total_shares - shares_to_burn);
+
+        let ykey = DataKey::Yield(owner.clone(), token.clone());
+        let cur_y = read_i128(&env, &ykey);
+        write_i128(
+            &env,
+            &ykey,
+            cur_y.checked_add(received).ok_or(VaultError::Overflow)?,
+        );
+
+        Ok(Self::get_balances(env, owner, token))
     }
 
     /// Owner withdrawal. Spendable yield can always be withdrawn with the owner key.
@@ -293,11 +516,17 @@ impl AgentVaultContract {
 
     pub fn get_balances(env: Env, owner: Address, token: Address) -> VaultBalances {
         let principal_locked = read_i128(&env, &DataKey::Principal(owner.clone(), token.clone()));
-        let spendable_yield = read_i128(&env, &DataKey::Yield(owner, token));
+        let spendable_yield = read_i128(&env, &DataKey::Yield(owner.clone(), token.clone()));
+        let (deployed_in_strategy, accrued_yield) =
+            owner_strategy_position(&env, &owner, &token, principal_locked);
         VaultBalances {
             principal_locked,
             spendable_yield,
-            total_balance: principal_locked.saturating_add(spendable_yield),
+            accrued_yield,
+            deployed_in_strategy,
+            total_balance: principal_locked
+                .saturating_add(spendable_yield)
+                .saturating_add(accrued_yield),
         }
     }
 
@@ -743,6 +972,42 @@ fn read_owned_agent(
     Ok(policy)
 }
 
+fn read_strategy(env: &Env, token: &Address) -> Option<Address> {
+    env.storage()
+        .persistent()
+        .get(&DataKey::YieldStrategy(token.clone()))
+}
+
+fn owner_strategy_position(
+    env: &Env,
+    owner: &Address,
+    token: &Address,
+    principal_locked: i128,
+) -> (i128, i128) {
+    let strategy_addr = match read_strategy(env, token) {
+        Some(a) => a,
+        None => return (0, 0),
+    };
+    let total_shares = read_i128(env, &DataKey::TotalYieldShares(token.clone()));
+    let owner_shares = read_i128(env, &DataKey::OwnerYieldShares(owner.clone(), token.clone()));
+    if owner_shares <= 0 || total_shares <= 0 {
+        return (0, 0);
+    }
+    let vault_addr = env.current_contract_address();
+    let strat_client = DefindexStrategyClient::new(env, &strategy_addr);
+    let vault_strat_bal = strat_client.balance(&vault_addr);
+    if vault_strat_bal <= 0 {
+        return (0, 0);
+    }
+    let deployed_value = owner_shares.saturating_mul(vault_strat_bal) / total_shares;
+    let accrued = if deployed_value > principal_locked {
+        deployed_value - principal_locked
+    } else {
+        0
+    };
+    (deployed_value, accrued)
+}
+
 fn debit_and_send(
     env: &Env,
     owner: &Address,
@@ -751,13 +1016,65 @@ fn debit_and_send(
     amount: i128,
     from_principal: bool,
 ) -> Result<(), VaultError> {
+    let vault_addr = env.current_contract_address();
     if from_principal {
-        let key = DataKey::Principal(owner.clone(), token.clone());
-        let cur = read_i128(env, &key);
+        let pkey = DataKey::Principal(owner.clone(), token.clone());
+        let cur = read_i128(env, &pkey);
         if cur < amount {
             return Err(VaultError::InsufficientPrincipal);
         }
-        write_i128(env, &key, cur - amount);
+
+        if let Some(strategy_addr) = read_strategy(env, token) {
+            let total_shares_key = DataKey::TotalYieldShares(token.clone());
+            let owner_shares_key = DataKey::OwnerYieldShares(owner.clone(), token.clone());
+            let total_shares = read_i128(env, &total_shares_key);
+            let owner_shares = read_i128(env, &owner_shares_key);
+            if owner_shares <= 0 || total_shares <= 0 {
+                return Err(VaultError::InsufficientPrincipal);
+            }
+
+            let strat_client = DefindexStrategyClient::new(env, &strategy_addr);
+            let vault_strat_bal = strat_client.balance(&vault_addr);
+            let owner_value = owner_shares
+                .checked_mul(vault_strat_bal)
+                .ok_or(VaultError::Overflow)?
+                / total_shares;
+
+            let withdraw_amt = if amount > owner_value {
+                owner_value
+            } else {
+                amount
+            };
+            if withdraw_amt <= 0 {
+                return Err(VaultError::InsufficientPrincipal);
+            }
+
+            let is_full_exit = cur == amount;
+            let shares_to_burn = if is_full_exit && owner_value <= cur {
+                owner_shares
+            } else {
+                let raw = (withdraw_amt
+                    .checked_mul(total_shares)
+                    .ok_or(VaultError::Overflow)?
+                    .checked_add(vault_strat_bal - 1)
+                    .ok_or(VaultError::Overflow)?)
+                    / vault_strat_bal;
+                if raw > owner_shares {
+                    owner_shares
+                } else {
+                    raw
+                }
+            };
+
+            write_i128(env, &pkey, cur - amount);
+            write_i128(env, &owner_shares_key, owner_shares - shares_to_burn);
+            write_i128(env, &total_shares_key, total_shares - shares_to_burn);
+
+            strat_client.withdraw(&withdraw_amt, &vault_addr, to);
+            return Ok(());
+        }
+
+        write_i128(env, &pkey, cur - amount);
     } else {
         let key = DataKey::Yield(owner.clone(), token.clone());
         let cur = read_i128(env, &key);
@@ -767,7 +1084,7 @@ fn debit_and_send(
         write_i128(env, &key, cur - amount);
     }
     let token_client = token::Client::new(env, token);
-    token_client.transfer(&env.current_contract_address(), to, &amount);
+    token_client.transfer(&vault_addr, to, &amount);
     Ok(())
 }
 
