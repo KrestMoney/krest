@@ -138,13 +138,41 @@ powershell -File scripts/e2e-verify.ps1         # Live Stellar Testnet E2E suite
 
 ---
 
-## Project Layout
+## Architecture
 
-- **`contracts/agent-vault`** — Multi-user vault v3: isolated per-owner treasuries, automatic DeFindex / Blend v2 principal deployment and yield harvesting, agent spending firewall, Protocol 30 `#[contractevent]` receipts, and native ML-DSA-44 principal protection.
-- **`contracts/oracle-guard`** — Reusable SEP-40 multi-oracle medianizer and deviation circuit breaker.
-- **`contracts/redstone-sep40-adapter`** — Lightweight SEP-40 adapter wrapping RedStone Multi-Feed so it works alongside Reflector.
-- **`packages/agent-pay`** — Published as [`krest-agent-pay`](https://www.npmjs.com/package/krest-agent-pay): TypeScript SDK (`KrestVaultClient`, `TxSigner`, `agentFetch`, ML-DSA helpers), `krest-pay` CLI, and `krest-mcp` MCP server.
-- **`apps/web`** — Next.js 15 app (`/` My Treasury, `/demo` 1-click sandbox, and live paid HTTP `402` API).
+```text
+User Wallet (Varial / Freighter or Local Testnet Wallet)
+   │
+   ├── Deposit Locked Principal ──▶ AgentVault v3 ──▶ DeFindex Blend v2 Strategy ──▶ Blend v2 Pool (earns live APY)
+   │                                    │  ▲
+   │   Withdraw Principal ◀─────────────┘  │ harvest_strategy_yield()
+   │   (optional Protocol 30 ML-DSA-44)    │ moves real yield into spendable_yield
+   │                                       ▼
+   └── Issue Scoped Agent Key ──▶ AI Agent (krest-agent-pay SDK / CLI / krest-mcp)
+                                           │
+                                           ├── 1. Hits paid API ──▶ HTTP 402 (x402 / MPP invoice)
+                                           ├── 2. Calls AgentVault.execute_agent_payment()
+                                           │        ├── Checks per-tx, 24h cap, merchant & token allowlist
+                                           │        └── Queries OracleGuard (min_sources = 2)
+                                           │              ├── Reflector SEP-40 Feeds
+                                           │              └── RedStoneSep40Adapter ──▶ RedStone Multi-Feed
+                                           └── 3. Sends tx proof ──▶ HTTP 200 unlocked API + on-chain receipt
+```
+
+1. **`contracts/agent-vault` (v3 — Multi-User + Auto-Yield + Post-Quantum Guard)**
+   - Isolates every wallet's treasury on-chain by `(owner, token)` using ERC-4626-style share accounting.
+   - Locked `XLM` principal automatically deploys into DeFindex's live Blend v2 Autocompound Strategy (`set_yield_strategy`), accrues live interest, harvests directly into `spendable_yield` (`harvest_strategy_yield`), and unwinds automatically when the owner withdraws principal.
+   - Enforces per-agent limits (`max_per_tx`, rolling 24h `daily_limit`, `allowed_merchants`, `allowed_tokens`, oracle USD cap), instant freeze/revoke, and per-owner pause. Agent keys belong to one owner and cannot be hijacked.
+   - Optional **Protocol 30 ML-DSA-44** guard (`enable_pq_guard` / `withdraw_principal_pq` / `disable_pq_guard`) verified natively by the Soroban host (`verify_sig_ml_dsa_44`) with an anti-replay nonce.
+   - Persistent entries extend their own TTL, and every payment emits a Protocol 30 `#[contractevent]` (`KrestPaidEvent`) plus an on-chain `PaymentReceipt`.
+2. **`contracts/oracle-guard`**
+   - Reusable SEP-40 price medianizer and circuit breaker (`min_sources = 2` live on Testnet). Normalizes mixed decimals (`7`, `8`, `14`) to 14 decimals, drops stale feeds, computes the median, and reverts if cross-provider spread exceeds `max_deviation_bps`.
+3. **`contracts/redstone-sep40-adapter`**
+   - Lightweight adapter translating RedStone Multi-Feed (`read_price_data_for_feed`) into standard SEP-40 (`lastprice` / `decimals`) so `OracleGuard` can combine Reflector and RedStone natively on-chain.
+4. **`packages/agent-pay` (`krest-agent-pay` on npm)**
+   - Isomorphic TypeScript SDK (`KrestVaultClient`, `TxSigner`, `agentFetch`, ML-DSA-44 helpers via `@noble/post-quantum`), `krest-pay` CLI, and zero-dependency stdio MCP server (`krest-mcp`).
+5. **`apps/web`**
+   - Next.js 15 Titanium Orange interface (`/` My Treasury wallet app, `/demo` 1-click judge sandbox, and live paid HTTP `402` endpoint `/api/paid/market-brief`).
 
 ---
 
