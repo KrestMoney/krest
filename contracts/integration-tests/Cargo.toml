@@ -13,3 +13,4 @@ soroban-sdk = { workspace = true, features = ["testutils"] }
 oracle-guard = { path = "../oracle-guard" }
 redstone-sep40-adapter = { path = "../redstone-sep40-adapter" }
 agent-vault = { path = "../agent-vault" }
+ml-dsa = { version = "0.1.3", default-features = false }

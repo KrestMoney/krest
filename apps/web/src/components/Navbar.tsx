@@ -1,10 +1,12 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import { DropdownMenu, type DropdownItem } from "@/components/interactions/DropdownMenu";
 
 interface NavbarProps {
   network: string;
+  activeRoute?: "home" | "demo";
   oracleGuardId?: string;
   redstoneSep40AdapterId?: string;
   agentVaultId?: string;
@@ -13,9 +15,10 @@ interface NavbarProps {
   agentVaultExplorerUrl?: string;
   oracleGuardLabUrl?: string;
   agentVaultLabUrl?: string;
+  walletSlot?: React.ReactNode;
 }
 
-const NAV_LINKS = [
+const DEMO_NAV_LINKS = [
   { href: "#overview", label: "Overview" },
   { href: "#vault", label: "Vault" },
   { href: "#bench", label: "Agent Bench" },
@@ -25,6 +28,7 @@ const NAV_LINKS = [
 
 export function Navbar({
   network,
+  activeRoute = "demo",
   oracleGuardId,
   redstoneSep40AdapterId,
   agentVaultId,
@@ -33,6 +37,7 @@ export function Navbar({
   agentVaultExplorerUrl,
   oracleGuardLabUrl,
   agentVaultLabUrl,
+  walletSlot,
 }: NavbarProps) {
   const [dark, setDark] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -128,19 +133,57 @@ export function Navbar({
 
         {/* Center: Desktop Nav */}
         <nav className="hidden lg:flex items-center gap-1" aria-label="Primary">
-          {NAV_LINKS.map((link) => (
-            <a
-              key={link.href}
-              href={link.href}
-              className="px-3 py-1.5 rounded-xl text-sm font-medium text-muted hover:text-ink hover:bg-secondary transition-colors"
-            >
-              {link.label}
-            </a>
-          ))}
+          <Link
+            href="/"
+            className={`px-3 py-1.5 rounded-xl text-sm font-medium transition-colors ${
+              activeRoute === "home"
+                ? "bg-secondary text-ink font-semibold"
+                : "text-muted hover:text-ink hover:bg-secondary"
+            }`}
+          >
+            My Treasury
+          </Link>
+          <Link
+            href="/demo"
+            className={`px-3 py-1.5 rounded-xl text-sm font-medium transition-colors ${
+              activeRoute === "demo"
+                ? "bg-secondary text-ink font-semibold"
+                : "text-muted hover:text-ink hover:bg-secondary"
+            }`}
+          >
+            1-Click Demo
+          </Link>
+          {activeRoute === "demo" &&
+            DEMO_NAV_LINKS.slice(2).map((link) => (
+              <a
+                key={link.href}
+                href={link.href}
+                className="px-3 py-1.5 rounded-xl text-sm font-medium text-muted hover:text-ink hover:bg-secondary transition-colors"
+              >
+                {link.label}
+              </a>
+            ))}
+          {activeRoute === "home" && (
+            <>
+              <a
+                href="#oracles"
+                className="px-3 py-1.5 rounded-xl text-sm font-medium text-muted hover:text-ink hover:bg-secondary transition-colors"
+              >
+                Oracles
+              </a>
+              <a
+                href="#explorer"
+                className="px-3 py-1.5 rounded-xl text-sm font-medium text-muted hover:text-ink hover:bg-secondary transition-colors"
+              >
+                Explorer
+              </a>
+            </>
+          )}
         </nav>
 
         {/* Right: Actions */}
         <div className="flex items-center gap-2 shrink-0">
+          {walletSlot}
           {contractItems.length > 0 && (
             <div className="hidden sm:block">
               <DropdownMenu triggerLabel="Contracts" items={contractItems} />
@@ -172,16 +215,31 @@ export function Navbar({
       {/* Mobile Navigation Drawer */}
       {mobileOpen && (
         <div className="lg:hidden border-t border-border bg-card px-4 py-3 space-y-1">
-          {NAV_LINKS.map((link) => (
-            <a
-              key={link.href}
-              href={link.href}
-              onClick={() => setMobileOpen(false)}
-              className="block px-3 py-2 rounded-xl text-sm font-medium text-ink hover:bg-secondary"
-            >
-              {link.label}
-            </a>
-          ))}
+          <Link
+            href="/"
+            onClick={() => setMobileOpen(false)}
+            className="block px-3 py-2 rounded-xl text-sm font-medium text-ink hover:bg-secondary"
+          >
+            My Treasury
+          </Link>
+          <Link
+            href="/demo"
+            onClick={() => setMobileOpen(false)}
+            className="block px-3 py-2 rounded-xl text-sm font-medium text-ink hover:bg-secondary"
+          >
+            1-Click Demo
+          </Link>
+          {activeRoute === "demo" &&
+            DEMO_NAV_LINKS.map((link) => (
+              <a
+                key={link.href}
+                href={link.href}
+                onClick={() => setMobileOpen(false)}
+                className="block px-3 py-2 rounded-xl text-sm font-medium text-muted hover:text-ink hover:bg-secondary"
+              >
+                {link.label}
+              </a>
+            ))}
         </div>
       )}
     </header>

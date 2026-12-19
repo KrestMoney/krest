@@ -15,6 +15,11 @@ export const VAULT_ERRORS: Record<number, { name: string; description: string }>
   14: { name: "InsufficientSpendableYield", description: "Spendable yield balance is insufficient (locked principal remains protected)." },
   15: { name: "InsufficientPrincipal", description: "Locked principal balance is insufficient for owner withdrawal." },
   16: { name: "Overflow", description: "Checked integer arithmetic overflow." },
+  17: { name: "AgentOwnedByAnotherTreasury", description: "This agent key is already registered to another owner's treasury." },
+  18: { name: "PqGuardActive", description: "Post-quantum ML-DSA guard is enabled. Locked principal requires withdraw_principal_pq." },
+  19: { name: "PqGuardNotEnabled", description: "Post-quantum ML-DSA guard is not enabled for this treasury." },
+  20: { name: "PqGuardAlreadyEnabled", description: "Post-quantum ML-DSA guard is already enabled for this treasury." },
+  21: { name: "InvalidPqMessage", description: "Address could not be encoded into a 56-character strkey for ML-DSA signing." },
 };
 
 export const ORACLE_GUARD_ERRORS: Record<number, { name: string; description: string }> = {

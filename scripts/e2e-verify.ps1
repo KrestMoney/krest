@@ -50,6 +50,24 @@ try {
   $initialReceipts = [int]$state1.explorer.receiptCount
   Write-Output "Live /api/state OK | USDC=$($usdcEntry.guarded.formattedUsd) ($($usdcEntry.guarded.sources_used) sources, $($usdcEntry.guarded.spread_bps) bps) | XLM=$($xlmEntry.guarded.formattedUsd) ($($xlmEntry.guarded.sources_used) sources, $($xlmEntry.guarded.spread_bps) bps) | Receipts=$initialReceipts"
 
+  Write-Output "2b) Verifying both pages render (My Treasury at / and the 1-click demo at /demo)..."
+  foreach ($route in @("/", "/demo")) {
+    $page = Invoke-WebRequest -Uri "$baseUrl$route" -UseBasicParsing -TimeoutSec 30
+    if ($page.StatusCode -ne 200) { throw "Page $route returned HTTP $($page.StatusCode)" }
+  }
+  $cfgRes = (Invoke-WebRequest -Uri "$baseUrl/api/config" -UseBasicParsing -TimeoutSec 30).Content | ConvertFrom-Json
+  if ($cfgRes.config.agentVaultId -ne $state1.contracts.agentVaultId) { throw "/api/config vault id mismatch" }
+  if ($cfgRes.PSObject.Properties.Name -contains "secret" -or ($cfgRes | ConvertTo-Json -Depth 5) -match "SECRET") { throw "/api/config must never expose secrets" }
+
+  Write-Output "2c) Verifying multi-user isolation: a different wallet sees an empty, separate treasury..."
+  $other = $state1.accounts.demoMerchantAddress
+  $stateOther = (Invoke-WebRequest -Uri "$baseUrl/api/state?owner=$other" -UseBasicParsing -TimeoutSec 30).Content | ConvertFrom-Json
+  if ([bigint]$stateOther.vault.balancesByCurrency.USDC.principal_locked -ne 0 -or [bigint]$stateOther.vault.balancesByCurrency.XLM.spendable_yield -ne 0) {
+    throw "Isolation failure: another wallet can see the demo treasury balances"
+  }
+  if ($stateOther.vault.agents.Count -ne 0) { throw "Isolation failure: another wallet can see demo agents" }
+  Write-Output "Isolation OK: $other has zero balances and zero agents; demo owner has $($state1.vault.agents.Count) agent(s)."
+
   Write-Output "3) Probing GET /api/paid/market-brief?currency=USDC without payment (expect HTTP 402)..."
   $got402 = $false
   try {

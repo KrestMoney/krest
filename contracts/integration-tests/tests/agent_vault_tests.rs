@@ -2,11 +2,12 @@ use agent_vault::*;
 use oracle_guard::{
     Asset as GuardAsset, OracleGuardContract, OracleGuardContractClient, PriceData,
 };
+use ml_dsa::{ExpandedSigningKey, MlDsa44, Seed};
 use soroban_sdk::{
     contract, contractimpl, contracttype, symbol_short,
     testutils::{Address as _, Ledger},
     token::{Client as TokenClient, StellarAssetClient},
-    Address, Env, Symbol, Vec,
+    Address, Bytes, BytesN, Env, Symbol, Vec,
 };
 
 #[contracttype]
@@ -95,10 +96,11 @@ fn setup<'a>(require_oracle_guard: bool) -> Harness<'a> {
     let vault = AgentVaultContractClient::new(&env, &vault_id);
     vault.initialize(&owner, &guard_id);
 
-    vault.deposit(&token_id, &5_000_000_000, &true);
-    vault.harvest_yield(&token_id, &100_000_000);
+    vault.deposit(&owner, &token_id, &5_000_000_000, &true);
+    vault.harvest_yield(&owner, &token_id, &100_000_000);
 
     vault.register_agent(
+        &owner,
         &agent,
         &symbol_short!("research"),
         &25_000_000,
@@ -141,7 +143,7 @@ fn test_allowed_x402_payment_spends_yield_and_preserves_principal() {
     assert_eq!(receipt.oracle_price_14dec, 110_000_000_000_000);
     assert_eq!(h.token.balance(&h.merchant), 10_000_000);
 
-    let bal = h.vault.get_balances(&h.token_id);
+    let bal = h.vault.get_balances(&h.owner, &h.token_id);
     assert_eq!(bal.principal_locked, 5_000_000_000);
     assert_eq!(bal.spendable_yield, 90_000_000);
     assert_eq!(h.vault.get_receipt_count(), 1);
@@ -272,7 +274,7 @@ fn test_blocks_when_oracle_deviates_or_usd_cap_exceeded() {
 fn test_principal_cannot_be_spent_by_agent() {
     let h = setup(false);
     h.vault
-        .withdraw_owner(&h.token_id, &h.owner, &100_000_000, &false);
+        .withdraw_owner(&h.owner, &h.token_id, &h.owner, &100_000_000, &false);
 
     let res = h.vault.try_execute_agent_payment(
         &h.agent,
@@ -284,14 +286,14 @@ fn test_principal_cannot_be_spent_by_agent() {
         &symbol_short!("no_yld"),
     );
     assert_eq!(res, Err(Ok(VaultError::InsufficientSpendableYield)));
-    assert_eq!(h.vault.get_balances(&h.token_id).principal_locked, 5_000_000_000);
+    assert_eq!(h.vault.get_balances(&h.owner, &h.token_id).principal_locked, 5_000_000_000);
 }
 
 #[test]
 fn test_kill_switch_freeze_and_vault_pause() {
     let h = setup(false);
 
-    h.vault.set_agent_frozen(&h.agent, &true);
+    h.vault.set_agent_frozen(&h.owner, &h.agent, &true);
     let frozen_res = h.vault.try_execute_agent_payment(
         &h.agent,
         &h.token_id,
@@ -303,8 +305,8 @@ fn test_kill_switch_freeze_and_vault_pause() {
     );
     assert_eq!(frozen_res, Err(Ok(VaultError::AgentFrozen)));
 
-    h.vault.set_agent_frozen(&h.agent, &false);
-    h.vault.set_paused(&true);
+    h.vault.set_agent_frozen(&h.owner, &h.agent, &false);
+    h.vault.set_paused(&h.owner, &true);
     let paused_res = h.vault.try_execute_agent_payment(
         &h.agent,
         &h.token_id,
@@ -315,4 +317,320 @@ fn test_kill_switch_freeze_and_vault_pause() {
         &symbol_short!("paused"),
     );
     assert_eq!(paused_res, Err(Ok(VaultError::VaultPaused)));
+}
+
+
+// ---------------------------------------------------------------------------
+// Multi-user isolation
+// ---------------------------------------------------------------------------
+
+#[test]
+fn test_two_owners_have_isolated_treasuries_and_agents() {
+    let h = setup(false);
+
+    let bob = Address::generate(&h.env);
+    let bob_agent = Address::generate(&h.env);
+    StellarAssetClient::new(&h.env, &h.token_id).mint(&bob, &1_000_000_000);
+
+    h.vault.deposit(&bob, &h.token_id, &500_000_000, &true);
+    h.vault.harvest_yield(&bob, &h.token_id, &8_000_000);
+    h.vault.register_agent(
+        &bob,
+        &bob_agent,
+        &symbol_short!("bobbot"),
+        &25_000_000,
+        &40_000_000,
+        &Vec::from_array(&h.env, [h.merchant.clone()]),
+        &Vec::from_array(&h.env, [h.token_id.clone()]),
+        &false,
+        &0,
+    );
+
+    // Each owner only ever sees their own balances.
+    let alice_bal = h.vault.get_balances(&h.owner, &h.token_id);
+    let bob_bal = h.vault.get_balances(&bob, &h.token_id);
+    assert_eq!(alice_bal.principal_locked, 5_000_000_000);
+    assert_eq!(alice_bal.spendable_yield, 100_000_000);
+    assert_eq!(bob_bal.principal_locked, 500_000_000);
+    assert_eq!(bob_bal.spendable_yield, 8_000_000);
+
+    // Bob's agent can only draw on Bob's yield, never Alice's.
+    let too_much = h.vault.try_execute_agent_payment(
+        &bob_agent,
+        &h.token_id,
+        &h.merchant,
+        &10_000_000,
+        &None,
+        &7,
+        &symbol_short!("bob_big"),
+    );
+    assert_eq!(too_much, Err(Ok(VaultError::InsufficientSpendableYield)));
+
+    let ok = h.vault.execute_agent_payment(
+        &bob_agent,
+        &h.token_id,
+        &h.merchant,
+        &5_000_000,
+        &None,
+        &7,
+        &symbol_short!("bob_ok"),
+    );
+    assert_eq!(ok.owner, bob);
+    assert_eq!(h.vault.get_balances(&bob, &h.token_id).spendable_yield, 3_000_000);
+    assert_eq!(h.vault.get_balances(&h.owner, &h.token_id).spendable_yield, 100_000_000);
+
+    // Bob pausing his treasury does not affect Alice's agent.
+    h.vault.set_paused(&bob, &true);
+    assert!(h.vault.get_treasury(&bob).paused);
+    assert!(!h.vault.get_treasury(&h.owner).paused);
+    let bob_blocked = h.vault.try_execute_agent_payment(
+        &bob_agent,
+        &h.token_id,
+        &h.merchant,
+        &1_000_000,
+        &None,
+        &7,
+        &symbol_short!("bob_pz"),
+    );
+    assert_eq!(bob_blocked, Err(Ok(VaultError::VaultPaused)));
+    let alice_ok = h.vault.execute_agent_payment(
+        &h.agent,
+        &h.token_id,
+        &h.merchant,
+        &1_000_000,
+        &None,
+        &7,
+        &symbol_short!("alice_ok"),
+    );
+    assert_eq!(alice_ok.owner, h.owner);
+
+    assert_eq!(h.vault.list_agents(&h.owner).len(), 1);
+    assert_eq!(h.vault.list_agents(&bob).len(), 1);
+}
+
+#[test]
+fn test_agent_key_cannot_be_hijacked_by_another_owner() {
+    let h = setup(false);
+    let mallory = Address::generate(&h.env);
+
+    let steal = h.vault.try_register_agent(
+        &mallory,
+        &h.agent,
+        &symbol_short!("steal"),
+        &25_000_000,
+        &40_000_000,
+        &Vec::from_array(&h.env, [h.rogue_merchant.clone()]),
+        &Vec::from_array(&h.env, [h.token_id.clone()]),
+        &false,
+        &0,
+    );
+    assert_eq!(steal, Err(Ok(VaultError::AgentOwnedByAnotherTreasury)));
+
+    let freeze = h.vault.try_set_agent_frozen(&mallory, &h.agent, &true);
+    assert_eq!(freeze, Err(Ok(VaultError::AgentNotFound)));
+    let revoke = h.vault.try_revoke_agent(&mallory, &h.agent);
+    assert_eq!(revoke, Err(Ok(VaultError::AgentNotFound)));
+
+    assert_eq!(h.vault.get_agent_policy(&h.agent).owner, h.owner);
+}
+
+// ---------------------------------------------------------------------------
+// Protocol 30 ML-DSA-44 post-quantum guard
+// ---------------------------------------------------------------------------
+
+fn pq_keypair() -> (ExpandedSigningKey<MlDsa44>, [u8; 1312]) {
+    let seed: Seed = [7u8; 32].into();
+    let sk = ExpandedSigningKey::<MlDsa44>::from_seed(&seed);
+    let vk = sk.verifying_key().encode();
+    let mut pk = [0u8; 1312];
+    pk.copy_from_slice(vk.as_slice());
+    (sk, pk)
+}
+
+fn strkey(addr: &Address) -> [u8; 56] {
+    let s = addr.to_string();
+    let mut b = [0u8; 56];
+    s.copy_into_slice(&mut b);
+    b
+}
+
+#[allow(clippy::too_many_arguments)]
+fn pq_message(
+    action: &[u8],
+    vault: &Address,
+    owner: &Address,
+    token: &Address,
+    to: &Address,
+    amount: i128,
+    nonce: u64,
+) -> std::vec::Vec<u8> {
+    let mut m = std::vec::Vec::new();
+    m.extend_from_slice(action);
+    m.extend_from_slice(&strkey(vault));
+    m.extend_from_slice(&strkey(owner));
+    m.extend_from_slice(&strkey(token));
+    m.extend_from_slice(&strkey(to));
+    m.extend_from_slice(&amount.to_be_bytes());
+    m.extend_from_slice(&nonce.to_be_bytes());
+    m
+}
+
+fn pq_sign(sk: &ExpandedSigningKey<MlDsa44>, message: &[u8]) -> [u8; 2420] {
+    let sig = sk.sign_deterministic(message, &[]).unwrap().encode();
+    let mut out = [0u8; 2420];
+    out.copy_from_slice(sig.as_slice());
+    out
+}
+
+#[test]
+fn test_pq_guard_protects_principal_with_native_ml_dsa_verification() {
+    let h = setup(false);
+    let (sk, pk) = pq_keypair();
+
+    h.vault
+        .enable_pq_guard(&h.owner, &BytesN::from_array(&h.env, &pk));
+    let view = h.vault.get_treasury(&h.owner);
+    assert!(view.pq_guard_enabled);
+    assert_eq!(view.pq_nonce, 0);
+
+    // Classical-key-only principal withdrawal is refused once the guard is on.
+    let classical = h.vault.try_withdraw_owner(
+        &h.owner,
+        &h.token_id,
+        &h.owner,
+        &1_000_000_000,
+        &true,
+    );
+    assert_eq!(classical, Err(Ok(VaultError::PqGuardActive)));
+
+    // Spendable yield is a hot balance and stays withdrawable with the owner key.
+    h.vault
+        .withdraw_owner(&h.owner, &h.token_id, &h.owner, &10_000_000, &false);
+
+    let vault_addr = h.vault.address.clone();
+
+    // A signature over a different amount is rejected by the host.
+    let wrong_amount = pq_sign(
+        &sk,
+        &pq_message(
+            b"KREST-PQ-WITHDRAW-V1",
+            &vault_addr,
+            &h.owner,
+            &h.token_id,
+            &h.owner,
+            999,
+            0,
+        ),
+    );
+    assert!(h
+        .vault
+        .try_withdraw_principal_pq(
+            &h.owner,
+            &h.token_id,
+            &h.owner,
+            &1_000_000_000,
+            &BytesN::from_array(&h.env, &wrong_amount),
+        )
+        .is_err());
+
+    // A signature from a different post-quantum key is rejected.
+    let other_seed: Seed = [9u8; 32].into();
+    let other_sk = ExpandedSigningKey::<MlDsa44>::from_seed(&other_seed);
+    let forged = pq_sign(
+        &other_sk,
+        &pq_message(
+            b"KREST-PQ-WITHDRAW-V1",
+            &vault_addr,
+            &h.owner,
+            &h.token_id,
+            &h.owner,
+            1_000_000_000,
+            0,
+        ),
+    );
+    assert!(h
+        .vault
+        .try_withdraw_principal_pq(
+            &h.owner,
+            &h.token_id,
+            &h.owner,
+            &1_000_000_000,
+            &BytesN::from_array(&h.env, &forged),
+        )
+        .is_err());
+
+    // The correct post-quantum signature releases the principal.
+    let sig0 = pq_sign(
+        &sk,
+        &pq_message(
+            b"KREST-PQ-WITHDRAW-V1",
+            &vault_addr,
+            &h.owner,
+            &h.token_id,
+            &h.owner,
+            1_000_000_000,
+            0,
+        ),
+    );
+    let after = h.vault.withdraw_principal_pq(
+        &h.owner,
+        &h.token_id,
+        &h.owner,
+        &1_000_000_000,
+        &BytesN::from_array(&h.env, &sig0),
+    );
+    assert_eq!(after.principal_locked, 4_000_000_000);
+    assert_eq!(h.vault.get_treasury(&h.owner).pq_nonce, 1);
+
+    // Replaying the same signature fails because the nonce advanced.
+    assert!(h
+        .vault
+        .try_withdraw_principal_pq(
+            &h.owner,
+            &h.token_id,
+            &h.owner,
+            &1_000_000_000,
+            &BytesN::from_array(&h.env, &sig0),
+        )
+        .is_err());
+}
+
+#[test]
+fn test_pq_guard_cannot_be_disabled_without_pq_signature() {
+    let h = setup(false);
+    let (sk, pk) = pq_keypair();
+    h.vault
+        .enable_pq_guard(&h.owner, &BytesN::from_array(&h.env, &pk));
+
+    let again = h
+        .vault
+        .try_enable_pq_guard(&h.owner, &BytesN::from_array(&h.env, &pk));
+    assert_eq!(again, Err(Ok(VaultError::PqGuardAlreadyEnabled)));
+
+    let zero_sig = BytesN::from_array(&h.env, &[0u8; 2420]);
+    assert!(h.vault.try_disable_pq_guard(&h.owner, &zero_sig).is_err());
+    assert!(h.vault.get_treasury(&h.owner).pq_guard_enabled);
+
+    let sig = pq_sign(
+        &sk,
+        &pq_message(
+            b"KREST-PQ-DISABLE-V1",
+            &h.vault.address,
+            &h.owner,
+            &h.owner,
+            &h.owner,
+            0,
+            0,
+        ),
+    );
+    h.vault
+        .disable_pq_guard(&h.owner, &BytesN::from_array(&h.env, &sig));
+    let view = h.vault.get_treasury(&h.owner);
+    assert!(!view.pq_guard_enabled);
+    assert_eq!(view.pq_nonce, 1);
+
+    // With the guard off, classical principal withdrawal works again.
+    h.vault
+        .withdraw_owner(&h.owner, &h.token_id, &h.owner, &1_000_000_000, &true);
+    let _ = Bytes::new(&h.env);
 }

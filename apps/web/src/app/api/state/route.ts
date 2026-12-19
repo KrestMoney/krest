@@ -1,4 +1,5 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
+import { StrKey } from "@stellar/stellar-sdk";
 import {
   format14DecPriceToUsd,
   formatStroopsToToken,
@@ -9,14 +10,23 @@ import { getServerKrestContext } from "@/lib/server-krest";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
     const { config, client } = getServerKrestContext();
+    const ownerParam = req.nextUrl.searchParams.get("owner")?.trim() || null;
+    if (ownerParam && !StrKey.isValidEd25519PublicKey(ownerParam)) {
+      return NextResponse.json(
+        { error: "Invalid owner address. Expected a Stellar G... public key." },
+        { status: 400 }
+      );
+    }
+    const owner = ownerParam ?? config.deployerAddress;
 
     const [
       oracleConfig,
       oracleFeeds,
       vaultConfig,
+      treasury,
       xlmBalances,
       usdcBalances,
       agentAddresses,
@@ -32,11 +42,12 @@ export async function GET() {
       client.getOracleConfig(),
       client.getOracleFeeds(),
       client.getVaultConfig(),
-      client.getVaultBalances(config.nativeXlmSacId),
-      client.getVaultBalances(config.usdcSacId),
-      client.listAgents(),
+      client.getTreasury(owner),
+      client.getVaultBalances(owner, config.nativeXlmSacId),
+      client.getVaultBalances(owner, config.usdcSacId),
+      client.listAgents(owner),
       client.getReceiptCount(),
-      client.listReceipts(30),
+      client.listReceipts(ownerParam ? 200 : 30),
       client.getGuardedPrice("USDC").catch(() => null),
       client.getGuardedPrice("XLM").catch(() => null),
       client.getGuardedPrice("BTC").catch(() => null),
@@ -49,7 +60,10 @@ export async function GET() {
       agentAddresses.map((addr) => client.getAgentPolicy(addr))
     );
 
-    const enrichedReceipts = receipts.map((r) => ({
+    const enrichedReceipts = receipts
+      .filter((r) => !ownerParam || r.owner === ownerParam)
+      .slice(0, 30)
+      .map((r) => ({
       ...r,
       assetSymbol: r.token === config.usdcSacId ? "USDC" : "XLM",
     }));
@@ -157,8 +171,15 @@ export async function GET() {
           },
         ],
       },
+      owner,
       vault: {
-        config: vaultConfig,
+        config: {
+          admin: vaultConfig.admin,
+          oracle_guard: vaultConfig.oracle_guard,
+          paused: treasury.paused,
+          pqGuardEnabled: treasury.pq_guard_enabled,
+          pqNonce: treasury.pq_nonce,
+        },
         balancesByCurrency: {
           USDC: {
             tokenId: config.usdcSacId,

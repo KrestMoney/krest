@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { KrestContractError, parseSorobanContractError } from "@krest/agent-pay";
+import {
+  KrestContractError,
+  keypairSigner,
+  parseSorobanContractError,
+} from "@krest/agent-pay";
 import { getOwnerSecretKey, getServerKrestContext } from "@/lib/server-krest";
 
 export const dynamic = "force-dynamic";
@@ -22,12 +26,14 @@ export async function POST(req: NextRequest) {
   try {
     const body = (await req.json()) as VaultActionBody;
     const { config, client } = getServerKrestContext();
-    const ownerSecret = getOwnerSecretKey();
+    // 1-click demo sandbox only: the public demo treasury is signed by the server-held demo owner key.
+    // Real users sign their own treasury transactions with their wallet in the browser.
+    const signer = keypairSigner(getOwnerSecretKey());
 
     if (body.action === "freeze_agent" || body.action === "unfreeze_agent") {
       const targetAgent = body.agentAddress?.trim() || config.demoAgentAddress;
       const res = await client.setAgentFrozen({
-        ownerSecret,
+        signer,
         agentAddress: targetAgent,
         frozen: body.action === "freeze_agent",
       });
@@ -41,7 +47,7 @@ export async function POST(req: NextRequest) {
 
     if (body.action === "pause_vault" || body.action === "unpause_vault") {
       const res = await client.setVaultPaused({
-        ownerSecret,
+        signer,
         paused: body.action === "pause_vault",
       });
       return NextResponse.json({
@@ -57,7 +63,7 @@ export async function POST(req: NextRequest) {
       const tokenId =
         body.currency === "XLM" ? config.nativeXlmSacId : config.usdcSacId;
       const res = await client.harvestYield({
-        ownerSecret,
+        signer,
         tokenId,
         amountStroops: amount,
       });
@@ -73,7 +79,7 @@ export async function POST(req: NextRequest) {
       const targetAgent = body.agentAddress?.trim() || config.demoAgentAddress;
       const existing = await client.getAgentPolicy(targetAgent);
       const res = await client.registerAgent({
-        ownerSecret,
+        signer,
         agentAddress: targetAgent,
         label: existing.label,
         maxPerTx: BigInt(body.maxPerTxStroops),

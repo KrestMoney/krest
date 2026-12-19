@@ -2,12 +2,14 @@
 
 use soroban_sdk::{
     contract, contractclient, contracterror, contractevent, contractimpl, contracttype, token,
-    Address, Env, Symbol, Vec,
+    Address, Bytes, BytesN, Env, Symbol, Vec,
 };
 
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct KrestPaidEvent {
+    #[topic]
+    pub owner: Address,
     #[topic]
     pub agent: Address,
     #[topic]
@@ -20,6 +22,18 @@ pub struct KrestPaidEvent {
 }
 
 pub const SECONDS_PER_DAY: u64 = 86_400;
+
+/// Persistent entries are bumped to ~30 days whenever they fall below ~7 days (5s ledgers).
+pub const TTL_THRESHOLD_LEDGERS: u32 = 120_960;
+pub const TTL_EXTEND_TO_LEDGERS: u32 = 518_400;
+
+/// ML-DSA-44 (FIPS 204, security category 2) encoded sizes verified by the Protocol 30 host.
+pub const PQ_PUBLIC_KEY_LEN: usize = 1312;
+pub const PQ_SIGNATURE_LEN: usize = 2420;
+const STRKEY_LEN: usize = 56;
+
+const PQ_ACTION_WITHDRAW: &[u8] = b"KREST-PQ-WITHDRAW-V1";
+const PQ_ACTION_DISABLE: &[u8] = b"KREST-PQ-DISABLE-V1";
 
 /// SEP-40 Asset identifier matching `oracle-guard`.
 #[contracttype]
@@ -66,14 +80,37 @@ pub enum VaultError {
     InsufficientSpendableYield = 14,
     InsufficientPrincipal = 15,
     Overflow = 16,
+    AgentOwnedByAnotherTreasury = 17,
+    PqGuardActive = 18,
+    PqGuardNotEnabled = 19,
+    PqGuardAlreadyEnabled = 20,
+    InvalidPqMessage = 21,
+}
+
+/// Platform-level configuration. The admin can only repoint the shared `OracleGuard`;
+/// it has no access to any user's treasury.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct VaultConfig {
+    pub admin: Address,
+    pub oracle_guard: Address,
+}
+
+/// Per-owner treasury state. Every connected wallet gets its own isolated treasury.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TreasuryState {
+    pub paused: bool,
+    pub pq_public_key: Option<BytesN<1312>>,
+    pub pq_nonce: u64,
 }
 
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct VaultConfig {
-    pub owner: Address,
-    pub oracle_guard: Address,
+pub struct TreasuryView {
     pub paused: bool,
+    pub pq_guard_enabled: bool,
+    pub pq_nonce: u64,
 }
 
 #[contracttype]
@@ -87,6 +124,7 @@ pub struct VaultBalances {
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AgentPolicy {
+    pub owner: Address,
     pub label: Symbol,
     pub max_per_tx: i128,
     pub daily_limit: i128,
@@ -105,6 +143,7 @@ pub struct AgentPolicy {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PaymentReceipt {
     pub payment_id: u64,
+    pub owner: Address,
     pub agent: Address,
     pub merchant: Address,
     pub token: Address,
@@ -118,12 +157,13 @@ pub struct PaymentReceipt {
 #[derive(Clone)]
 enum DataKey {
     Config,
-    Principal(Address),
-    Yield(Address),
-    Agent(Address),
-    AgentList,
     ReceiptCount,
     Receipt(u64),
+    Treasury(Address),
+    Principal(Address, Address),
+    Yield(Address, Address),
+    Agent(Address),
+    OwnerAgents(Address),
 }
 
 #[contract]
@@ -131,20 +171,18 @@ pub struct AgentVaultContract;
 
 #[contractimpl]
 impl AgentVaultContract {
-    /// Initialize the policy-enforced agent treasury vault.
-    pub fn initialize(env: Env, owner: Address, oracle_guard: Address) -> Result<(), VaultError> {
+    /// Initialize the shared multi-user vault. `admin` may only repoint the oracle guard.
+    pub fn initialize(env: Env, admin: Address, oracle_guard: Address) -> Result<(), VaultError> {
         if env.storage().instance().has(&DataKey::Config) {
             return Err(VaultError::AlreadyInitialized);
         }
         let cfg = VaultConfig {
-            owner,
+            admin,
             oracle_guard,
-            paused: false,
         };
         env.storage().instance().set(&DataKey::Config, &cfg);
-        let agents: Vec<Address> = Vec::new(&env);
-        env.storage().instance().set(&DataKey::AgentList, &agents);
         env.storage().instance().set(&DataKey::ReceiptCount, &0u64);
+        bump_instance(&env);
         Ok(())
     }
 
@@ -154,125 +192,218 @@ impl AgentVaultContract {
 
     pub fn set_oracle_guard(env: Env, oracle_guard: Address) -> Result<(), VaultError> {
         let mut cfg = read_config(&env)?;
-        cfg.owner.require_auth();
+        cfg.admin.require_auth();
         cfg.oracle_guard = oracle_guard;
         env.storage().instance().set(&DataKey::Config, &cfg);
+        bump_instance(&env);
         Ok(())
     }
 
-    pub fn set_paused(env: Env, paused: bool) -> Result<(), VaultError> {
-        let mut cfg = read_config(&env)?;
-        cfg.owner.require_auth();
-        cfg.paused = paused;
-        env.storage().instance().set(&DataKey::Config, &cfg);
+    // ------------------------------------------------------------------
+    // Treasury controls (each owner controls only their own treasury)
+    // ------------------------------------------------------------------
+
+    pub fn set_paused(env: Env, owner: Address, paused: bool) -> Result<(), VaultError> {
+        read_config(&env)?;
+        owner.require_auth();
+        let mut t = read_treasury(&env, &owner);
+        t.paused = paused;
+        write_treasury(&env, &owner, &t);
         Ok(())
+    }
+
+    pub fn get_treasury(env: Env, owner: Address) -> TreasuryView {
+        let t = read_treasury(&env, &owner);
+        TreasuryView {
+            paused: t.paused,
+            pq_guard_enabled: t.pq_public_key.is_some(),
+            pq_nonce: t.pq_nonce,
+        }
     }
 
     /// Deposit tokens as either locked principal (untouchable by agents) or spendable yield budget.
     pub fn deposit(
         env: Env,
+        owner: Address,
         token: Address,
         amount: i128,
         lock_as_principal: bool,
     ) -> Result<VaultBalances, VaultError> {
-        let cfg = read_config(&env)?;
-        cfg.owner.require_auth();
+        read_config(&env)?;
+        owner.require_auth();
         if amount <= 0 {
             return Err(VaultError::InvalidAmount);
         }
 
         let token_client = token::Client::new(&env, &token);
-        token_client.transfer(&cfg.owner, &env.current_contract_address(), &amount);
+        token_client.transfer(&owner, &env.current_contract_address(), &amount);
 
-        if lock_as_principal {
-            let cur = read_i128(&env, &DataKey::Principal(token.clone()));
-            let next = cur.checked_add(amount).ok_or(VaultError::Overflow)?;
-            env.storage()
-                .persistent()
-                .set(&DataKey::Principal(token.clone()), &next);
+        let key = if lock_as_principal {
+            DataKey::Principal(owner.clone(), token.clone())
         } else {
-            let cur = read_i128(&env, &DataKey::Yield(token.clone()));
-            let next = cur.checked_add(amount).ok_or(VaultError::Overflow)?;
-            env.storage()
-                .persistent()
-                .set(&DataKey::Yield(token.clone()), &next);
-        }
-
-        Ok(Self::get_balances(env, token))
-    }
-
-    /// Credit harvested yield into spendable agent budget without disturbing locked principal.
-    pub fn harvest_yield(env: Env, token: Address, amount: i128) -> Result<VaultBalances, VaultError> {
-        let cfg = read_config(&env)?;
-        cfg.owner.require_auth();
-        if amount <= 0 {
-            return Err(VaultError::InvalidAmount);
-        }
-
-        let token_client = token::Client::new(&env, &token);
-        token_client.transfer(&cfg.owner, &env.current_contract_address(), &amount);
-
-        let cur = read_i128(&env, &DataKey::Yield(token.clone()));
+            DataKey::Yield(owner.clone(), token.clone())
+        };
+        let cur = read_i128(&env, &key);
         let next = cur.checked_add(amount).ok_or(VaultError::Overflow)?;
-        env.storage()
-            .persistent()
-            .set(&DataKey::Yield(token.clone()), &next);
+        write_i128(&env, &key, next);
 
-        Ok(Self::get_balances(env, token))
+        // Touch the treasury so its TTL is refreshed together with its balances.
+        let t = read_treasury(&env, &owner);
+        write_treasury(&env, &owner, &t);
+
+        Ok(Self::get_balances(env, owner, token))
     }
 
-    /// Owner withdrawal from either locked principal or spendable yield.
+    /// Credit more spendable yield for agents without disturbing locked principal.
+    pub fn harvest_yield(
+        env: Env,
+        owner: Address,
+        token: Address,
+        amount: i128,
+    ) -> Result<VaultBalances, VaultError> {
+        Self::deposit(env, owner, token, amount, false)
+    }
+
+    /// Owner withdrawal. Spendable yield can always be withdrawn with the owner key.
+    /// Locked principal is blocked here once the ML-DSA guard is enabled and must use
+    /// `withdraw_principal_pq`.
     pub fn withdraw_owner(
         env: Env,
+        owner: Address,
         token: Address,
         to: Address,
         amount: i128,
         from_principal: bool,
     ) -> Result<VaultBalances, VaultError> {
-        let cfg = read_config(&env)?;
-        cfg.owner.require_auth();
+        read_config(&env)?;
+        owner.require_auth();
         if amount <= 0 {
             return Err(VaultError::InvalidAmount);
         }
 
         if from_principal {
-            let cur = read_i128(&env, &DataKey::Principal(token.clone()));
-            if cur < amount {
-                return Err(VaultError::InsufficientPrincipal);
+            let t = read_treasury(&env, &owner);
+            if t.pq_public_key.is_some() {
+                return Err(VaultError::PqGuardActive);
             }
-            env.storage()
-                .persistent()
-                .set(&DataKey::Principal(token.clone()), &(cur - amount));
-        } else {
-            let cur = read_i128(&env, &DataKey::Yield(token.clone()));
-            if cur < amount {
-                return Err(VaultError::InsufficientSpendableYield);
-            }
-            env.storage()
-                .persistent()
-                .set(&DataKey::Yield(token.clone()), &(cur - amount));
         }
-
-        let token_client = token::Client::new(&env, &token);
-        token_client.transfer(&env.current_contract_address(), &to, &amount);
-
-        Ok(Self::get_balances(env, token))
+        debit_and_send(&env, &owner, &token, &to, amount, from_principal)?;
+        Ok(Self::get_balances(env, owner, token))
     }
 
-    pub fn get_balances(env: Env, token: Address) -> VaultBalances {
-        let principal_locked = read_i128(&env, &DataKey::Principal(token.clone()));
-        let spendable_yield = read_i128(&env, &DataKey::Yield(token));
-        let total_balance = principal_locked.saturating_add(spendable_yield);
+    pub fn get_balances(env: Env, owner: Address, token: Address) -> VaultBalances {
+        let principal_locked = read_i128(&env, &DataKey::Principal(owner.clone(), token.clone()));
+        let spendable_yield = read_i128(&env, &DataKey::Yield(owner, token));
         VaultBalances {
             principal_locked,
             spendable_yield,
-            total_balance,
+            total_balance: principal_locked.saturating_add(spendable_yield),
         }
     }
 
-    /// Register or update an autonomous agent session key with hard on-chain limits.
+    // ------------------------------------------------------------------
+    // Protocol 30 post-quantum guard (ML-DSA-44, FIPS 204)
+    // ------------------------------------------------------------------
+
+    /// Bind an ML-DSA-44 public key to this treasury. From now on, locked principal can only
+    /// leave through `withdraw_principal_pq`, which needs BOTH the owner's classical
+    /// signature and a valid post-quantum signature verified natively by the Soroban host.
+    pub fn enable_pq_guard(
+        env: Env,
+        owner: Address,
+        pq_public_key: BytesN<1312>,
+    ) -> Result<(), VaultError> {
+        read_config(&env)?;
+        owner.require_auth();
+        let mut t = read_treasury(&env, &owner);
+        if t.pq_public_key.is_some() {
+            return Err(VaultError::PqGuardAlreadyEnabled);
+        }
+        t.pq_public_key = Some(pq_public_key);
+        write_treasury(&env, &owner, &t);
+        Ok(())
+    }
+
+    /// Disabling the guard also demands a post-quantum signature, so an attacker who breaks
+    /// the classical owner key still cannot switch the guard off.
+    pub fn disable_pq_guard(
+        env: Env,
+        owner: Address,
+        pq_signature: BytesN<2420>,
+    ) -> Result<(), VaultError> {
+        read_config(&env)?;
+        owner.require_auth();
+        let mut t = read_treasury(&env, &owner);
+        let pk = t
+            .pq_public_key
+            .clone()
+            .ok_or(VaultError::PqGuardNotEnabled)?;
+
+        let message = pq_message(
+            &env,
+            PQ_ACTION_DISABLE,
+            &owner,
+            &owner,
+            &owner,
+            0,
+            t.pq_nonce,
+        )?;
+        env.crypto()
+            .ml_dsa_44_verify(&pk, &message, &pq_signature, &Bytes::new(&env));
+
+        t.pq_public_key = None;
+        t.pq_nonce = t.pq_nonce.saturating_add(1);
+        write_treasury(&env, &owner, &t);
+        Ok(())
+    }
+
+    /// Hybrid classical + post-quantum principal withdrawal.
+    pub fn withdraw_principal_pq(
+        env: Env,
+        owner: Address,
+        token: Address,
+        to: Address,
+        amount: i128,
+        pq_signature: BytesN<2420>,
+    ) -> Result<VaultBalances, VaultError> {
+        read_config(&env)?;
+        owner.require_auth();
+        if amount <= 0 {
+            return Err(VaultError::InvalidAmount);
+        }
+        let mut t = read_treasury(&env, &owner);
+        let pk = t
+            .pq_public_key
+            .clone()
+            .ok_or(VaultError::PqGuardNotEnabled)?;
+
+        let message = pq_message(
+            &env,
+            PQ_ACTION_WITHDRAW,
+            &owner,
+            &token,
+            &to,
+            amount,
+            t.pq_nonce,
+        )?;
+        env.crypto()
+            .ml_dsa_44_verify(&pk, &message, &pq_signature, &Bytes::new(&env));
+
+        t.pq_nonce = t.pq_nonce.saturating_add(1);
+        write_treasury(&env, &owner, &t);
+
+        debit_and_send(&env, &owner, &token, &to, amount, true)?;
+        Ok(Self::get_balances(env, owner, token))
+    }
+
+    // ------------------------------------------------------------------
+    // Agents
+    // ------------------------------------------------------------------
+
+    /// Register or update an autonomous agent session key owned by `owner`.
     pub fn register_agent(
         env: Env,
+        owner: Address,
         agent: Address,
         label: Symbol,
         max_per_tx: i128,
@@ -282,8 +413,8 @@ impl AgentVaultContract {
         require_oracle_guard: bool,
         max_usd_per_tx_7dec: i128,
     ) -> Result<AgentPolicy, VaultError> {
-        let cfg = read_config(&env)?;
-        cfg.owner.require_auth();
+        read_config(&env)?;
+        owner.require_auth();
 
         if max_per_tx <= 0
             || daily_limit < max_per_tx
@@ -297,17 +428,23 @@ impl AgentVaultContract {
         let existing: Option<AgentPolicy> =
             env.storage().persistent().get(&DataKey::Agent(agent.clone()));
         let (window_start, spent_in_window, total_spent, tx_count, frozen) = match existing {
-            Some(prev) => (
-                prev.window_start,
-                prev.spent_in_window,
-                prev.total_spent,
-                prev.tx_count,
-                prev.frozen,
-            ),
+            Some(prev) => {
+                if prev.owner != owner {
+                    return Err(VaultError::AgentOwnedByAnotherTreasury);
+                }
+                (
+                    prev.window_start,
+                    prev.spent_in_window,
+                    prev.total_spent,
+                    prev.tx_count,
+                    prev.frozen,
+                )
+            }
             None => (env.ledger().timestamp(), 0, 0, 0, false),
         };
 
         let policy = AgentPolicy {
+            owner: owner.clone(),
             label,
             max_per_tx,
             daily_limit,
@@ -321,64 +458,46 @@ impl AgentVaultContract {
             total_spent,
             tx_count,
         };
+        write_agent(&env, &agent, &policy);
 
-        env.storage()
-            .persistent()
-            .set(&DataKey::Agent(agent.clone()), &policy);
-
-        let mut list: Vec<Address> = env
-            .storage()
-            .instance()
-            .get(&DataKey::AgentList)
-            .unwrap_or_else(|| Vec::new(&env));
+        let mut list = read_owner_agents(&env, &owner);
         if !vec_contains(&list, &agent) {
             list.push_back(agent);
-            env.storage().instance().set(&DataKey::AgentList, &list);
+            write_owner_agents(&env, &owner, &list);
         }
-
         Ok(policy)
     }
 
-    /// Owner kill-switch to freeze or unfreeze a delegated agent immediately.
-    pub fn set_agent_frozen(env: Env, agent: Address, frozen: bool) -> Result<AgentPolicy, VaultError> {
-        let cfg = read_config(&env)?;
-        cfg.owner.require_auth();
-
-        let mut policy: AgentPolicy = env
-            .storage()
-            .persistent()
-            .get(&DataKey::Agent(agent.clone()))
-            .ok_or(VaultError::AgentNotFound)?;
-
+    /// Owner kill-switch to freeze or unfreeze one of their delegated agents immediately.
+    pub fn set_agent_frozen(
+        env: Env,
+        owner: Address,
+        agent: Address,
+        frozen: bool,
+    ) -> Result<AgentPolicy, VaultError> {
+        read_config(&env)?;
+        owner.require_auth();
+        let mut policy = read_owned_agent(&env, &owner, &agent)?;
         policy.frozen = frozen;
-        env.storage()
-            .persistent()
-            .set(&DataKey::Agent(agent), &policy);
+        write_agent(&env, &agent, &policy);
         Ok(policy)
     }
 
     /// Permanently revoke an agent key.
-    pub fn revoke_agent(env: Env, agent: Address) -> Result<(), VaultError> {
-        let cfg = read_config(&env)?;
-        cfg.owner.require_auth();
-
-        if !env.storage().persistent().has(&DataKey::Agent(agent.clone())) {
-            return Err(VaultError::AgentNotFound);
-        }
+    pub fn revoke_agent(env: Env, owner: Address, agent: Address) -> Result<(), VaultError> {
+        read_config(&env)?;
+        owner.require_auth();
+        read_owned_agent(&env, &owner, &agent)?;
         env.storage().persistent().remove(&DataKey::Agent(agent.clone()));
 
-        let list: Vec<Address> = env
-            .storage()
-            .instance()
-            .get(&DataKey::AgentList)
-            .unwrap_or_else(|| Vec::new(&env));
+        let list = read_owner_agents(&env, &owner);
         let mut next: Vec<Address> = Vec::new(&env);
         for item in list.iter() {
             if item != agent {
                 next.push_back(item);
             }
         }
-        env.storage().instance().set(&DataKey::AgentList, &next);
+        write_owner_agents(&env, &owner, &next);
         Ok(())
     }
 
@@ -389,11 +508,8 @@ impl AgentVaultContract {
             .ok_or(VaultError::AgentNotFound)
     }
 
-    pub fn list_agents(env: Env) -> Vec<Address> {
-        env.storage()
-            .instance()
-            .get(&DataKey::AgentList)
-            .unwrap_or_else(|| Vec::new(&env))
+    pub fn list_agents(env: Env, owner: Address) -> Vec<Address> {
+        read_owner_agents(&env, &owner)
     }
 
     pub fn get_receipt_count(env: Env) -> u64 {
@@ -407,7 +523,8 @@ impl AgentVaultContract {
         env.storage().persistent().get(&DataKey::Receipt(payment_id))
     }
 
-    /// Execute an x402 / MPP agent checkout strictly from spendable yield under all on-chain rules.
+    /// Execute an x402 / MPP agent checkout strictly from the agent owner's spendable yield
+    /// under all on-chain rules. The owner is resolved from the agent's registered policy.
     pub fn execute_agent_payment(
         env: Env,
         agent: Address,
@@ -421,9 +538,6 @@ impl AgentVaultContract {
         agent.require_auth();
 
         let cfg = read_config(&env)?;
-        if cfg.paused {
-            return Err(VaultError::VaultPaused);
-        }
         if amount <= 0 {
             return Err(VaultError::InvalidAmount);
         }
@@ -433,7 +547,11 @@ impl AgentVaultContract {
             .persistent()
             .get(&DataKey::Agent(agent.clone()))
             .ok_or(VaultError::AgentNotFound)?;
+        let owner = policy.owner.clone();
 
+        if read_treasury(&env, &owner).paused {
+            return Err(VaultError::VaultPaused);
+        }
         if policy.frozen {
             return Err(VaultError::AgentFrozen);
         }
@@ -480,15 +598,14 @@ impl AgentVaultContract {
             oracle_price_14dec = guarded.price;
         }
 
-        let spendable = read_i128(&env, &DataKey::Yield(token.clone()));
+        let yield_key = DataKey::Yield(owner.clone(), token.clone());
+        let spendable = read_i128(&env, &yield_key);
         if spendable < amount {
             return Err(VaultError::InsufficientSpendableYield);
         }
 
         // State updates before external token transfer
-        env.storage()
-            .persistent()
-            .set(&DataKey::Yield(token.clone()), &(spendable - amount));
+        write_i128(&env, &yield_key, spendable - amount);
 
         policy.spent_in_window = next_window_spend;
         policy.total_spent = policy
@@ -496,13 +613,12 @@ impl AgentVaultContract {
             .checked_add(amount)
             .ok_or(VaultError::Overflow)?;
         policy.tx_count = policy.tx_count.saturating_add(1);
-        env.storage()
-            .persistent()
-            .set(&DataKey::Agent(agent.clone()), &policy);
+        write_agent(&env, &agent, &policy);
 
         let payment_id = Self::get_receipt_count(env.clone()).saturating_add(1);
         let receipt = PaymentReceipt {
             payment_id,
+            owner: owner.clone(),
             agent: agent.clone(),
             merchant: merchant.clone(),
             token: token.clone(),
@@ -514,14 +630,18 @@ impl AgentVaultContract {
         env.storage()
             .instance()
             .set(&DataKey::ReceiptCount, &payment_id);
+        bump_instance(&env);
+        let receipt_key = DataKey::Receipt(payment_id);
+        env.storage().persistent().set(&receipt_key, &receipt);
         env.storage()
             .persistent()
-            .set(&DataKey::Receipt(payment_id), &receipt);
+            .extend_ttl(&receipt_key, TTL_THRESHOLD_LEDGERS, TTL_EXTEND_TO_LEDGERS);
 
         let token_client = token::Client::new(&env, &token);
         token_client.transfer(&env.current_contract_address(), &merchant, &amount);
 
         KrestPaidEvent {
+            owner,
             agent,
             merchant,
             payment_id,
@@ -536,15 +656,153 @@ impl AgentVaultContract {
     }
 }
 
+// ----------------------------------------------------------------------
+// Helpers
+// ----------------------------------------------------------------------
+
+fn bump_instance(env: &Env) {
+    env.storage()
+        .instance()
+        .extend_ttl(TTL_THRESHOLD_LEDGERS, TTL_EXTEND_TO_LEDGERS);
+}
+
 fn read_config(env: &Env) -> Result<VaultConfig, VaultError> {
+    bump_instance(env);
     env.storage()
         .instance()
         .get(&DataKey::Config)
         .ok_or(VaultError::NotInitialized)
 }
 
+fn read_treasury(env: &Env, owner: &Address) -> TreasuryState {
+    env.storage()
+        .persistent()
+        .get(&DataKey::Treasury(owner.clone()))
+        .unwrap_or(TreasuryState {
+            paused: false,
+            pq_public_key: None,
+            pq_nonce: 0,
+        })
+}
+
+fn write_treasury(env: &Env, owner: &Address, state: &TreasuryState) {
+    let key = DataKey::Treasury(owner.clone());
+    env.storage().persistent().set(&key, state);
+    env.storage()
+        .persistent()
+        .extend_ttl(&key, TTL_THRESHOLD_LEDGERS, TTL_EXTEND_TO_LEDGERS);
+}
+
 fn read_i128(env: &Env, key: &DataKey) -> i128 {
     env.storage().persistent().get(key).unwrap_or(0)
+}
+
+fn write_i128(env: &Env, key: &DataKey, value: i128) {
+    env.storage().persistent().set(key, &value);
+    env.storage()
+        .persistent()
+        .extend_ttl(key, TTL_THRESHOLD_LEDGERS, TTL_EXTEND_TO_LEDGERS);
+}
+
+fn write_agent(env: &Env, agent: &Address, policy: &AgentPolicy) {
+    let key = DataKey::Agent(agent.clone());
+    env.storage().persistent().set(&key, policy);
+    env.storage()
+        .persistent()
+        .extend_ttl(&key, TTL_THRESHOLD_LEDGERS, TTL_EXTEND_TO_LEDGERS);
+}
+
+fn read_owner_agents(env: &Env, owner: &Address) -> Vec<Address> {
+    env.storage()
+        .persistent()
+        .get(&DataKey::OwnerAgents(owner.clone()))
+        .unwrap_or_else(|| Vec::new(env))
+}
+
+fn write_owner_agents(env: &Env, owner: &Address, list: &Vec<Address>) {
+    let key = DataKey::OwnerAgents(owner.clone());
+    env.storage().persistent().set(&key, list);
+    env.storage()
+        .persistent()
+        .extend_ttl(&key, TTL_THRESHOLD_LEDGERS, TTL_EXTEND_TO_LEDGERS);
+}
+
+fn read_owned_agent(
+    env: &Env,
+    owner: &Address,
+    agent: &Address,
+) -> Result<AgentPolicy, VaultError> {
+    let policy: AgentPolicy = env
+        .storage()
+        .persistent()
+        .get(&DataKey::Agent(agent.clone()))
+        .ok_or(VaultError::AgentNotFound)?;
+    if policy.owner != *owner {
+        return Err(VaultError::AgentNotFound);
+    }
+    Ok(policy)
+}
+
+fn debit_and_send(
+    env: &Env,
+    owner: &Address,
+    token: &Address,
+    to: &Address,
+    amount: i128,
+    from_principal: bool,
+) -> Result<(), VaultError> {
+    if from_principal {
+        let key = DataKey::Principal(owner.clone(), token.clone());
+        let cur = read_i128(env, &key);
+        if cur < amount {
+            return Err(VaultError::InsufficientPrincipal);
+        }
+        write_i128(env, &key, cur - amount);
+    } else {
+        let key = DataKey::Yield(owner.clone(), token.clone());
+        let cur = read_i128(env, &key);
+        if cur < amount {
+            return Err(VaultError::InsufficientSpendableYield);
+        }
+        write_i128(env, &key, cur - amount);
+    }
+    let token_client = token::Client::new(env, token);
+    token_client.transfer(&env.current_contract_address(), to, &amount);
+    Ok(())
+}
+
+/// Canonical byte layout signed by the owner's ML-DSA key. A client reproduces it exactly:
+///   action ‖ vault strkey ‖ owner strkey ‖ token strkey ‖ to strkey ‖ amount (i128 BE) ‖ nonce (u64 BE)
+/// Each strkey is the 56-character ASCII G... / C... address string.
+fn pq_message(
+    env: &Env,
+    action: &[u8],
+    owner: &Address,
+    token: &Address,
+    to: &Address,
+    amount: i128,
+    nonce: u64,
+) -> Result<Bytes, VaultError> {
+    let mut msg = Bytes::from_slice(env, action);
+    append_strkey(env, &mut msg, &env.current_contract_address())?;
+    append_strkey(env, &mut msg, owner)?;
+    append_strkey(env, &mut msg, token)?;
+    append_strkey(env, &mut msg, to)?;
+    msg.extend_from_slice(&amount.to_be_bytes());
+    msg.extend_from_slice(&nonce.to_be_bytes());
+    Ok(msg)
+}
+
+fn append_strkey(env: &Env, msg: &mut Bytes, addr: &Address) -> Result<(), VaultError> {
+    let s = addr.to_string();
+    if s.len() as usize != STRKEY_LEN {
+        return Err(VaultError::InvalidPqMessage);
+    }
+    let mut buf = [0u8; STRKEY_LEN];
+    s.copy_into_slice(&mut buf);
+    msg.extend_from_slice(&buf);
+    let _ = env;
+    Ok(())
 }
 
 fn vec_contains(haystack: &Vec<Address>, needle: &Address) -> bool {

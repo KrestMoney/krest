@@ -30,6 +30,9 @@ function loadDotEnvIfPresent(): void {
 }
 
 function resolveAgentSecret(): string {
+  // Any user's own agent key (generated in the Krest app) takes priority over the demo agent key.
+  const own = process.env.KREST_AGENT_SECRET_KEY?.trim();
+  if (own) return own;
   const fromEnv = process.env.KREST_DEMO_AGENT_SECRET_KEY?.trim();
   if (fromEnv) return fromEnv;
 
@@ -58,7 +61,7 @@ async function main(): Promise<void> {
   if (!command || command === "--help" || command === "-h") {
     console.log("Krest x402 / MPP CLI");
     console.log("Usage:");
-    console.log("  krest-pay status");
+    console.log("  krest-pay status [ownerAddress]");
     console.log("  krest-pay pay <url>");
     process.exit(0);
   }
@@ -67,8 +70,10 @@ async function main(): Promise<void> {
   const client = new KrestVaultClient(config);
 
   if (command === "status") {
+    // `krest-pay status [ownerAddress]` — any owner's treasury can be inspected; defaults to the demo owner.
+    const owner = arg?.trim() || config.deployerAddress;
     const [
-      vaultConfig,
+      treasury,
       usdcBalances,
       xlmBalances,
       usdcPrice,
@@ -76,9 +81,9 @@ async function main(): Promise<void> {
       policy,
       receiptCount,
     ] = await Promise.all([
-      client.getVaultConfig(),
-      client.getVaultBalances(config.usdcSacId),
-      client.getVaultBalances(config.nativeXlmSacId),
+      client.getTreasury(owner),
+      client.getVaultBalances(owner, config.usdcSacId),
+      client.getVaultBalances(owner, config.nativeXlmSacId),
       client.getGuardedPrice("USDC"),
       client.getGuardedPrice("XLM"),
       client.getAgentPolicy(config.demoAgentAddress),
@@ -92,7 +97,9 @@ async function main(): Promise<void> {
           oracleGuardId: config.oracleGuardId,
           redstoneSep40AdapterId: config.redstoneSep40AdapterId,
           agentVaultId: config.agentVaultId,
-          paused: vaultConfig.paused,
+          paused: treasury.paused,
+          owner,
+          pqGuardEnabled: treasury.pq_guard_enabled,
           vaultBalances: {
             USDC: {
               tokenId: config.usdcSacId,

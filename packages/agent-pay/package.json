@@ -17,9 +17,11 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test": "vitest run",
-    "cli": "tsx src/cli.ts"
+    "cli": "tsx src/cli.ts",
+    "live-check": "tsx scripts/live-check.ts"
   },
   "dependencies": {
+    "@noble/post-quantum": "^0.8.0",
     "@stellar/stellar-sdk": "^17.5.0"
   },
   "devDependencies": {

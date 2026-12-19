@@ -40,9 +40,36 @@ export interface RedstonePriceView {
 }
 
 export interface VaultConfigView {
-  owner: string;
+  admin: string;
   oracle_guard: string;
+}
+
+export interface TreasuryView {
+  owner: string;
   paused: boolean;
+  pq_guard_enabled: boolean;
+  pq_nonce: number;
+}
+
+/**
+ * Signs a prepared Soroban transaction. Implemented by a browser wallet
+ * (Freighter / Varial, xBull, Lobstr, ...) or by a raw keypair on a server.
+ */
+export interface TxSigner {
+  publicKey: string;
+  signTransaction(xdrBase64: string, networkPassphrase: string): Promise<string>;
+}
+
+export function keypairSigner(secret: string): TxSigner {
+  const kp = Keypair.fromSecret(secret);
+  return {
+    publicKey: kp.publicKey(),
+    async signTransaction(xdrBase64, networkPassphrase) {
+      const tx = TransactionBuilder.fromXDR(xdrBase64, networkPassphrase);
+      tx.sign(kp);
+      return tx.toXDR();
+    },
+  };
 }
 
 export interface VaultBalancesView {
@@ -53,6 +80,7 @@ export interface VaultBalancesView {
 
 export interface AgentPolicyView {
   agent: string;
+  owner: string;
   label: string;
   max_per_tx: string;
   daily_limit: string;
@@ -69,6 +97,7 @@ export interface AgentPolicyView {
 
 export interface PaymentReceiptView {
   payment_id: number;
+  owner: string;
   agent: string;
   merchant: string;
   token: string;
@@ -147,14 +176,13 @@ export class KrestVaultClient {
   }
 
   private async invokeWrite(
-    signerSecret: string,
+    signer: TxSigner,
     contractId: string,
     method: string,
     args: xdr.ScVal[],
     kind: "vault" | "oracle" = "vault"
   ): Promise<TxWriteResult> {
-    const signer = Keypair.fromSecret(signerSecret);
-    const account = await this.server.getAccount(signer.publicKey());
+    const account = await this.server.getAccount(signer.publicKey);
     const contract = new Contract(contractId);
     const tx = new TransactionBuilder(account, {
       fee: "1000000",
@@ -170,9 +198,13 @@ export class KrestVaultClient {
     }
 
     const assembled = rpc.assembleTransaction(tx, sim).build();
-    assembled.sign(signer);
+    const signedXdr = await signer.signTransaction(
+      assembled.toXDR(),
+      this.passphrase
+    );
+    const signedTx = TransactionBuilder.fromXDR(signedXdr, this.passphrase);
 
-    const sendRes = await this.server.sendTransaction(assembled);
+    const sendRes = await this.server.sendTransaction(signedTx);
     if (sendRes.status === "ERROR") {
       throw new KrestContractError(
         parseSorobanContractError(
@@ -277,17 +309,34 @@ export class KrestVaultClient {
       "vault"
     )) as Record<string, unknown>;
     return {
-      owner: String(raw.owner),
+      admin: String(raw.admin),
       oracle_guard: String(raw.oracle_guard),
-      paused: Boolean(raw.paused),
     };
   }
 
-  async getVaultBalances(tokenId: string = this.config.nativeXlmSacId): Promise<VaultBalancesView> {
+  async getTreasury(owner: string): Promise<TreasuryView> {
+    const raw = (await this.simulateRead(
+      this.config.agentVaultId,
+      "get_treasury",
+      [new Address(owner).toScVal()],
+      "vault"
+    )) as Record<string, unknown>;
+    return {
+      owner,
+      paused: Boolean(raw.paused),
+      pq_guard_enabled: Boolean(raw.pq_guard_enabled),
+      pq_nonce: toNum(raw.pq_nonce),
+    };
+  }
+
+  async getVaultBalances(
+    owner: string,
+    tokenId: string = this.config.nativeXlmSacId
+  ): Promise<VaultBalancesView> {
     const raw = (await this.simulateRead(
       this.config.agentVaultId,
       "get_balances",
-      [new Address(tokenId).toScVal()],
+      [new Address(owner).toScVal(), new Address(tokenId).toScVal()],
       "vault"
     )) as Record<string, unknown>;
     return {
@@ -297,11 +346,11 @@ export class KrestVaultClient {
     };
   }
 
-  async listAgents(): Promise<string[]> {
+  async listAgents(owner: string): Promise<string[]> {
     const raw = (await this.simulateRead(
       this.config.agentVaultId,
       "list_agents",
-      [],
+      [new Address(owner).toScVal()],
       "vault"
     )) as unknown[];
     return (raw ?? []).map(String);
@@ -316,6 +365,7 @@ export class KrestVaultClient {
     )) as Record<string, unknown>;
     return {
       agent: agentAddress,
+      owner: String(raw.owner),
       label: String(raw.label),
       max_per_tx: toStrInt(raw.max_per_tx),
       daily_limit: toStrInt(raw.daily_limit),
@@ -367,6 +417,7 @@ export class KrestVaultClient {
   private normalizeReceipt(raw: Record<string, unknown>): PaymentReceiptView {
     return {
       payment_id: toNum(raw.payment_id),
+      owner: String(raw.owner),
       agent: String(raw.agent),
       merchant: String(raw.merchant),
       token: String(raw.token),
@@ -392,7 +443,7 @@ export class KrestVaultClient {
       : xdr.ScVal.scvVoid();
 
     const res = await this.invokeWrite(
-      params.agentSecret,
+      keypairSigner(params.agentSecret),
       this.config.agentVaultId,
       "execute_agent_payment",
       [
@@ -416,15 +467,16 @@ export class KrestVaultClient {
   }
 
   async setAgentFrozen(params: {
-    ownerSecret: string;
+    signer: TxSigner;
     agentAddress: string;
     frozen: boolean;
   }): Promise<TxWriteResult> {
     return this.invokeWrite(
-      params.ownerSecret,
+      params.signer,
       this.config.agentVaultId,
       "set_agent_frozen",
       [
+        new Address(params.signer.publicKey).toScVal(),
         new Address(params.agentAddress).toScVal(),
         nativeToScVal(params.frozen, { type: "bool" }),
       ],
@@ -433,28 +485,52 @@ export class KrestVaultClient {
   }
 
   async setVaultPaused(params: {
-    ownerSecret: string;
+    signer: TxSigner;
     paused: boolean;
   }): Promise<TxWriteResult> {
     return this.invokeWrite(
-      params.ownerSecret,
+      params.signer,
       this.config.agentVaultId,
       "set_paused",
-      [nativeToScVal(params.paused, { type: "bool" })],
+      [
+        new Address(params.signer.publicKey).toScVal(),
+        nativeToScVal(params.paused, { type: "bool" }),
+      ],
+      "vault"
+    );
+  }
+
+  async deposit(params: {
+    signer: TxSigner;
+    tokenId: string;
+    amountStroops: bigint;
+    lockAsPrincipal: boolean;
+  }): Promise<TxWriteResult> {
+    return this.invokeWrite(
+      params.signer,
+      this.config.agentVaultId,
+      "deposit",
+      [
+        new Address(params.signer.publicKey).toScVal(),
+        new Address(params.tokenId).toScVal(),
+        nativeToScVal(params.amountStroops, { type: "i128" }),
+        nativeToScVal(params.lockAsPrincipal, { type: "bool" }),
+      ],
       "vault"
     );
   }
 
   async harvestYield(params: {
-    ownerSecret: string;
+    signer: TxSigner;
     tokenId: string;
     amountStroops: bigint;
   }): Promise<TxWriteResult> {
     return this.invokeWrite(
-      params.ownerSecret,
+      params.signer,
       this.config.agentVaultId,
       "harvest_yield",
       [
+        new Address(params.signer.publicKey).toScVal(),
         new Address(params.tokenId).toScVal(),
         nativeToScVal(params.amountStroops, { type: "i128" }),
       ],
@@ -462,8 +538,84 @@ export class KrestVaultClient {
     );
   }
 
+  async withdrawOwner(params: {
+    signer: TxSigner;
+    tokenId: string;
+    to: string;
+    amountStroops: bigint;
+    fromPrincipal: boolean;
+  }): Promise<TxWriteResult> {
+    return this.invokeWrite(
+      params.signer,
+      this.config.agentVaultId,
+      "withdraw_owner",
+      [
+        new Address(params.signer.publicKey).toScVal(),
+        new Address(params.tokenId).toScVal(),
+        new Address(params.to).toScVal(),
+        nativeToScVal(params.amountStroops, { type: "i128" }),
+        nativeToScVal(params.fromPrincipal, { type: "bool" }),
+      ],
+      "vault"
+    );
+  }
+
+  async enablePqGuard(params: {
+    signer: TxSigner;
+    pqPublicKey: Uint8Array;
+  }): Promise<TxWriteResult> {
+    return this.invokeWrite(
+      params.signer,
+      this.config.agentVaultId,
+      "enable_pq_guard",
+      [
+        new Address(params.signer.publicKey).toScVal(),
+        xdr.ScVal.scvBytes(Buffer.from(params.pqPublicKey)),
+      ],
+      "vault"
+    );
+  }
+
+  async disablePqGuard(params: {
+    signer: TxSigner;
+    pqSignature: Uint8Array;
+  }): Promise<TxWriteResult> {
+    return this.invokeWrite(
+      params.signer,
+      this.config.agentVaultId,
+      "disable_pq_guard",
+      [
+        new Address(params.signer.publicKey).toScVal(),
+        xdr.ScVal.scvBytes(Buffer.from(params.pqSignature)),
+      ],
+      "vault"
+    );
+  }
+
+  async withdrawPrincipalPq(params: {
+    signer: TxSigner;
+    tokenId: string;
+    to: string;
+    amountStroops: bigint;
+    pqSignature: Uint8Array;
+  }): Promise<TxWriteResult> {
+    return this.invokeWrite(
+      params.signer,
+      this.config.agentVaultId,
+      "withdraw_principal_pq",
+      [
+        new Address(params.signer.publicKey).toScVal(),
+        new Address(params.tokenId).toScVal(),
+        new Address(params.to).toScVal(),
+        nativeToScVal(params.amountStroops, { type: "i128" }),
+        xdr.ScVal.scvBytes(Buffer.from(params.pqSignature)),
+      ],
+      "vault"
+    );
+  }
+
   async registerAgent(params: {
-    ownerSecret: string;
+    signer: TxSigner;
     agentAddress: string;
     label: string;
     maxPerTx: bigint;
@@ -474,10 +626,11 @@ export class KrestVaultClient {
     maxUsdPerTx7Dec: bigint;
   }): Promise<TxWriteResult> {
     return this.invokeWrite(
-      params.ownerSecret,
+      params.signer,
       this.config.agentVaultId,
       "register_agent",
       [
+        new Address(params.signer.publicKey).toScVal(),
         new Address(params.agentAddress).toScVal(),
         xdr.ScVal.scvSymbol(params.label),
         nativeToScVal(params.maxPerTx, { type: "i128" }),
@@ -490,6 +643,22 @@ export class KrestVaultClient {
         ),
         nativeToScVal(params.requireOracleGuard, { type: "bool" }),
         nativeToScVal(params.maxUsdPerTx7Dec, { type: "i128" }),
+      ],
+      "vault"
+    );
+  }
+
+  async revokeAgent(params: {
+    signer: TxSigner;
+    agentAddress: string;
+  }): Promise<TxWriteResult> {
+    return this.invokeWrite(
+      params.signer,
+      this.config.agentVaultId,
+      "revoke_agent",
+      [
+        new Address(params.signer.publicKey).toScVal(),
+        new Address(params.agentAddress).toScVal(),
       ],
       "vault"
     );
