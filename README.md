@@ -16,7 +16,7 @@ Krest is a self-service treasury for AI agents on Stellar. Connect a wallet, ope
 | :--- | :--- |
 | Multi-user treasuries: every wallet gets an isolated on-chain treasury, agents, and kill switch | Live on Testnet, covered by contract tests and a live E2E isolation check |
 | Wallet connect with **Varial / Freighter** (plus a browser-only Local Testnet Wallet) | In the app |
-| x402 and MPP HTTP `402` payments in `USDC` or `XLM` (`@krest/agent-pay` SDK + `krest-pay` CLI) | Live on Testnet |
+| x402 and MPP HTTP `402` payments in `USDC` or `XLM` (`krest-agent-pay` SDK + `krest-pay` CLI + `krest-mcp` MCP server) | Live on Testnet |
 | 2-provider on-chain oracle consensus (`min_sources = 2`, Reflector + RedStone via `RedStoneSep40Adapter`) | Live on Testnet |
 | **Protocol 30 post-quantum guard**: ML-DSA-44 (FIPS 204) signatures verified natively by the Soroban host protect locked principal | Live on Testnet |
 
@@ -53,7 +53,7 @@ Click any ID to verify on **Stellar Expert (Testnet)**.
 Re-run the post-quantum proof yourself with a throwaway wallet (needs only network access):
 
 ```bash
-npm run live-check -w @krest/agent-pay
+npm run live-check -w krest-agent-pay
 ```
 
 It funds a new wallet with Friendbot, deposits into that wallet's own treasury, proves a classical-key withdrawal is refused, a forged ML-DSA signature is rejected by the host, and a valid one releases principal.
@@ -81,7 +81,7 @@ cp .env.example .env
 npm install
 npm run dev
 ```
-Open **http://localhost:3000**. This builds `@krest/agent-pay` first, then starts the app.
+Open **http://localhost:3000**. This builds `krest-agent-pay` first, then starts the app.
 
 - **`/` My Treasury:** connect Varial / Freighter (or use the Local Testnet Wallet), get free Testnet XLM, deposit, create an agent, copy the integration snippet.
 - **`/demo` 1-Click Demo:** a pre-funded public treasury with an agent test bench (compliant checkout, plus live on-chain blocks for overspend `#10`, rogue merchant `#9`, and oracle quorum failure `#13`). Its write buttons need the demo keys below; everything else is read-only and works with none.
@@ -105,7 +105,7 @@ npm run cli -- status <your wallet G... address>
 Or in code:
 
 ```ts
-import { KrestVaultClient, loadKrestConfig, agentFetch } from "@krest/agent-pay";
+import { KrestVaultClient, loadKrestConfig, agentFetch } from "krest-agent-pay";
 
 const client = new KrestVaultClient(loadKrestConfig(process.env));
 const res = await agentFetch(url, {
@@ -115,6 +115,9 @@ const res = await agentFetch(url, {
 ```
 
 The merchant must be on your agent's allowlist. The demo paid API's merchant is pre-filled in the create-agent form.
+
+### Connect via MCP (`krest-mcp`)
+Any MCP-compatible AI agent (Claude Desktop, Cursor, Windsurf, Antigravity) can connect directly to Krest using `npx -y -p krest-agent-pay krest-mcp`. See [`AGENTS.md`](./AGENTS.md) for the ready-to-paste `mcp.json` config and tool reference (`krest_treasury_status`, `krest_oracle_prices`, `krest_x402_pay`, `krest_recent_receipts`).
 
 ### 5. Tests
 ```bash

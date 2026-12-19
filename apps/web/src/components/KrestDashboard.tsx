@@ -1291,7 +1291,7 @@ export function KrestDashboard() {
               </div>
               <p className="text-xs text-muted">
                 Integrate policy-capped x402 / MPP payments into any Node.js AI
-                agent with <code>@krest/agent-pay</code>.
+                agent with <code>krest-agent-pay</code>.
               </p>
             </div>
             <code className="px-3.5 py-2 rounded-xl bg-canvas border border-border text-xs font-mono text-ink overflow-x-auto">

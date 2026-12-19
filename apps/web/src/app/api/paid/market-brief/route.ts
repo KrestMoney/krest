@@ -7,7 +7,7 @@ import {
   formatStroopsToToken,
   getStellarExpertTxUrl,
   type X402Challenge,
-} from "@krest/agent-pay";
+} from "krest-agent-pay";
 import { getRedeemedTxSet, getServerKrestContext } from "@/lib/server-krest";
 
 export const dynamic = "force-dynamic";

@@ -1,7 +1,7 @@
 "use client";
 
 import { Keypair } from "@stellar/stellar-sdk";
-import { keypairSigner, type TxSigner } from "@krest/agent-pay";
+import { keypairSigner, type TxSigner } from "krest-agent-pay";
 
 export type WalletProviderId = "varial" | "local";
 

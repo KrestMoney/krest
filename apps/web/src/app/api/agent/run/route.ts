@@ -4,7 +4,7 @@ import {
   agentFetch,
   KrestContractError,
   parseSorobanContractError,
-} from "@krest/agent-pay";
+} from "krest-agent-pay";
 import { getDemoAgentSecretKey, getServerKrestContext } from "@/lib/server-krest";
 
 export const dynamic = "force-dynamic";

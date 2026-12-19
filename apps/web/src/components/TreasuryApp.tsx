@@ -11,7 +11,7 @@ import {
   signPqWithdrawal,
   type KrestConfig,
   type TxWriteResult,
-} from "@krest/agent-pay";
+} from "krest-agent-pay";
 import { Navbar } from "@/components/Navbar";
 import { MagneticButton } from "@/components/interactions/MagneticButton";
 import { TiltCard } from "@/components/interactions/TiltCard";
@@ -412,7 +412,7 @@ export function TreasuryApp() {
   ].join("\n");
 
   const integrationCode = [
-    'import { KrestVaultClient, loadKrestConfig, agentFetch } from "@krest/agent-pay";',
+    'import { KrestVaultClient, loadKrestConfig, agentFetch } from "krest-agent-pay";',
     "",
     "const client = new KrestVaultClient(loadKrestConfig(process.env));",
     "// Handles HTTP 402, pays from YOUR treasury's spendable yield under YOUR rules, retries.",
@@ -421,6 +421,43 @@ export function TreasuryApp() {
     "  agentSecret: process.env.KREST_AGENT_SECRET_KEY!,",
     "});",
   ].join("\n");
+
+  const integrationMcp = JSON.stringify(
+    {
+      mcpServers: {
+        krest: {
+          command: "npx",
+          args: ["-y", "-p", "krest-agent-pay", "krest-mcp"],
+          env: {
+            NEXT_PUBLIC_STELLAR_NETWORK: config?.network ?? "testnet",
+            NEXT_PUBLIC_STELLAR_RPC_URL: config?.rpcUrl ?? "",
+            NEXT_PUBLIC_STELLAR_HORIZON_URL: config?.horizonUrl ?? "",
+            NEXT_PUBLIC_ORACLE_GUARD_CONTRACT_ID: config?.oracleGuardId ?? "",
+            NEXT_PUBLIC_REDSTONE_SEP40_ADAPTER_ID:
+              config?.redstoneSep40AdapterId ?? "",
+            NEXT_PUBLIC_AGENT_VAULT_CONTRACT_ID: config?.agentVaultId ?? "",
+            NEXT_PUBLIC_REFLECTOR_CRYPTO_ORACLE:
+              config?.reflectorCryptoOracle ?? "",
+            NEXT_PUBLIC_REFLECTOR_FX_ORACLE: config?.reflectorFxOracle ?? "",
+            NEXT_PUBLIC_REFLECTOR_DEX_ORACLE: config?.reflectorDexOracle ?? "",
+            NEXT_PUBLIC_REDSTONE_ORACLE: config?.redstoneOracle ?? "",
+            NEXT_PUBLIC_NATIVE_XLM_SAC_ID: config?.nativeXlmSacId ?? "",
+            NEXT_PUBLIC_USDC_SAC_ID: config?.usdcSacId ?? "",
+            NEXT_PUBLIC_USDC_ISSUER_ADDRESS: config?.usdcIssuerAddress ?? "",
+            NEXT_PUBLIC_DEPLOYER_ADDRESS: wallet?.publicKey ?? "",
+            NEXT_PUBLIC_DEMO_AGENT_ADDRESS:
+              agentKey.trim() || config?.demoAgentAddress || "",
+            NEXT_PUBLIC_DEMO_MERCHANT_ADDRESS:
+              config?.demoMerchantAddress ?? "",
+            KREST_AGENT_SECRET_KEY:
+              generatedAgentSecret ?? "<your agent secret key>",
+          },
+        },
+      },
+    },
+    null,
+    2
+  );
 
   return (
     <div className="min-h-screen bg-canvas text-ink">
@@ -909,8 +946,14 @@ export function TreasuryApp() {
                   <pre className="p-3.5 rounded-xl bg-canvas border border-border text-xs font-mono text-ink overflow-x-auto">
                     {integrationCode}
                   </pre>
+                  <div className="text-xs font-semibold text-ink pt-1">
+                    Or connect directly via MCP (Claude Desktop, Cursor, Windsurf, Antigravity)
+                  </div>
+                  <pre className="p-3.5 rounded-xl bg-canvas border border-border text-xs font-mono text-ink overflow-x-auto max-h-60">
+                    {integrationMcp}
+                  </pre>
                   <pre className="p-3.5 rounded-xl bg-canvas border border-border text-xs font-mono text-ink overflow-x-auto">
-                    npm run cli -- status {wallet.publicKey}
+                    npx -y -p krest-agent-pay krest-pay status {wallet.publicKey}
                   </pre>
                 </div>
               </section>

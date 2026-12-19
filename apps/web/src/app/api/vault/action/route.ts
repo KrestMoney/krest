@@ -3,7 +3,7 @@ import {
   KrestContractError,
   keypairSigner,
   parseSorobanContractError,
-} from "@krest/agent-pay";
+} from "krest-agent-pay";
 import { getOwnerSecretKey, getServerKrestContext } from "@/lib/server-krest";
 
 export const dynamic = "force-dynamic";

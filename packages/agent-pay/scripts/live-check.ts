@@ -5,7 +5,7 @@
  *   2. Protocol 30 ML-DSA-44 guard: principal can only leave with a post-quantum signature that the
  *      Soroban host verifies natively.
  *
- * Usage:  npm run live-check -w @krest/agent-pay
+ * Usage:  npm run live-check -w krest-agent-pay
  * Needs only the public NEXT_PUBLIC_* values from the root .env. No secret from .env is used.
  */
 import fs from "node:fs";

@@ -6,4 +6,3 @@ dist/
 .env.local
 .stellar/
 *.log
-AGENTS.md

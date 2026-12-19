@@ -1,7 +1,27 @@
 {
-  "name": "@krest/agent-pay",
-  "version": "0.1.0",
-  "private": true,
+  "name": "krest-agent-pay",
+  "version": "0.2.0",
+  "description": "Autonomous AI agent treasury SDK, x402/MPP CLI, Protocol 30 ML-DSA guard, and MCP server for Stellar",
+  "license": "MIT",
+  "homepage": "https://krest-k891.vercel.app/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/KrestMoney/krest.git",
+    "directory": "packages/agent-pay"
+  },
+  "keywords": [
+    "stellar",
+    "soroban",
+    "x402",
+    "mpp",
+    "ai-agents",
+    "mcp",
+    "ml-dsa",
+    "post-quantum",
+    "oracle",
+    "reflector",
+    "redstone"
+  ],
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -11,13 +31,20 @@
       "import": "./dist/index.js"
     }
   },
+  "files": [
+    "dist",
+    "README.md"
+  ],
   "bin": {
-    "krest-pay": "./dist/cli.js"
+    "krest-pay": "./dist/cli.js",
+    "krest-mcp": "./dist/mcp.js"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "prepublishOnly": "npm run build",
     "test": "vitest run",
     "cli": "tsx src/cli.ts",
+    "mcp": "tsx src/mcp.ts",
     "live-check": "tsx scripts/live-check.ts"
   },
   "dependencies": {
@@ -29,5 +56,8 @@
     "tsx": "^4.19.0",
     "typescript": "^5.8.0",
     "vitest": "^3.1.0"
+  },
+  "engines": {
+    "node": ">=20"
   }
 }

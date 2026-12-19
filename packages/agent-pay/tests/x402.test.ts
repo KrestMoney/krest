@@ -12,7 +12,7 @@ import {
   formatStroopsToToken,
 } from "../src/x402.js";
 
-describe("@krest/agent-pay", () => {
+describe("krest-agent-pay", () => {
   it("encodes and decodes x402 payment challenges and proofs", () => {
     const challenge = {
       protocol: "x402/stellar-soroban" as const,
